@@ -48,7 +48,7 @@ export default function ConnectDialog({ onClose }: { onClose: () => void }) {
         <p>端末ごとに1回つなぐと、Earn Labの期待値・本人タスク・KPI・活動ログが表示され、その端末は400日間つながったままになります。</p>
         {connected ? (
           <>
-            <div className="connect-state ok">接続済み（この端末） {token && <button type="button" onClick={async () => { try { await fetch('/api/connect', {method:'DELETE',credentials:'same-origin',cache:'no-store'}); } finally { setToken(''); setStatus('idle'); window.location.reload(); } }}>切断</button>}</div>
+            <div className="connect-state ok">接続済み（この端末） {<button type="button" onClick={async () => { try { await fetch('/api/connect', {method:'DELETE',credentials:'same-origin',cache:'no-store'}); } finally { setToken(''); setStatus('idle'); window.location.reload(); } }}>切断</button>}</div>
             <div className="connect-pair">
               <h3>iPhone・iPadをつなぐ（1回だけ）</h3>
               <p>コードを発行して、iPhoneで下のリンクを開くか、iPhoneの接続画面にコードを入れてください。10分以内・1回限り有効。トークンは表示されません。</p>
