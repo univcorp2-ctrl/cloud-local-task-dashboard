@@ -22,3 +22,12 @@ export const onRequestGet: PagesFunction<AuthEnv> = async ({ request, env }) => 
 
 export const onRequestDelete: PagesFunction<AuthEnv> = async () =>
   jsonResponse({ ok: true }, 200, { 'Set-Cookie': cookie('', 0) });
+
+// Validate owner credentials and persist the existing owner session without URL secrets.
+export const onRequestPost: PagesFunction<AuthEnv> = async ({request,env}) => {
+ if(request.headers.get('Origin')!==new URL(request.url).origin)return jsonResponse({ok:false,error:'origin_required'},403);
+ const h=request.headers.get('Authorization')||'';
+ const key=h.startsWith('Bearer ')?h.slice(7).trim():'';
+ if(key.length<24||!safeEqual(key,env.TCC_ACCESS_TOKEN?.trim()||''))return jsonResponse({ok:false,error:'invalid_token'},403);
+ return jsonResponse({ok:true},200,{'Set-Cookie':cookie(key,400*86400)});
+};

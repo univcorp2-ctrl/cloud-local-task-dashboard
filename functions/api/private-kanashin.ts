@@ -1,5 +1,6 @@
 /** Owner-only report; source snapshot stays in private KV. */
 import { authorize, jsonResponse, type AuthEnv } from '../_lib/auth';
+import { propertyLoginPage } from '../_lib/property-login';
 import { d1Store, renderReport, REPORT_KEY } from '../_lib/kanashin';
 import { searchParams,liveSearch,liveSearchPage,liveGet,sourceStats } from '../_lib/unified-properties';
 import { archiveRows,linkArchiveIdentity,renderUnified,renderPropertyCards } from '../_lib/unified-property-render';
@@ -7,14 +8,8 @@ interface Env extends AuthEnv { TCC_STATE?: KVNamespace; HIRO_DATA?: D1Database 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
  const auth = await authorize(request, env);
  if (!auth.ok) {
-   // Ordinary browser navigation can see ONLY the separate public projection.
-   // API clients, fragment/detail routes and invalid supplied credentials remain fail-closed.
    const u=new URL(request.url);
-   if(auth.status===401&&request.headers.get('Accept')?.includes('text/html')&&!u.searchParams.has('fragment')&&!u.searchParams.has('detailId')&&!u.searchParams.has('detailSource')){
-     const target=new URL('/api/public-properties',u.origin);
-     for(const k of ['genre','area','sort','mode','bank']){const v=u.searchParams.get(k);if(v&&v.length<=40)target.searchParams.set(k,v)}
-     return new Response(null,{status:302,headers:{Location:target.pathname+target.search,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
-   }
+   if((auth.status===401||auth.status===403)&&!request.headers.has('Authorization')&&!request.headers.has('X-TCC-Token')&&!request.headers.has('Cf-Access-Jwt-Assertion')&&request.headers.get('Accept')?.includes('text/html')&&!u.searchParams.has('fragment'))return propertyLoginPage();
    return jsonResponse({ error: auth.error }, auth.status);
  }
  if (auth.actor !== 'owner') return jsonResponse({ error: 'owner_token_required' }, 403);
