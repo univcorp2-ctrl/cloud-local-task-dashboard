@@ -10,9 +10,9 @@
  */
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
-import {googleConfigured,googleSessionValid,type GoogleEnv} from './google-owner';
+import {passwordConfigured,passwordSessionValid,type PasswordEnv} from './password-owner';
 
-export interface AuthEnv extends GoogleEnv {
+export interface AuthEnv extends PasswordEnv {
   TCC_ACCESS_TOKEN?: string;
   TCC_AGENT_TOKEN?: string;
   CF_ACCESS_TEAM_DOMAIN?: string;
@@ -21,7 +21,7 @@ export interface AuthEnv extends GoogleEnv {
 
 export type Actor = 'owner' | 'agent';
 export type AuthResult =
-  | { ok: true; actor: Actor; via: 'bearer' | 'access' | 'google' }
+  | { ok: true; actor: Actor; via: 'bearer' | 'access' | 'password' }
   | { ok: false; status: number; error: string };
 
 export function safeEqual(a: string, b: string): boolean {
@@ -46,12 +46,12 @@ export function bearerOf(request: Request): string {
 }
 
 export function isConfigured(env: AuthEnv): boolean {
-  return Boolean(googleConfigured(env) || env.TCC_ACCESS_TOKEN?.trim() || env.TCC_AGENT_TOKEN?.trim() || (env.CF_ACCESS_TEAM_DOMAIN && env.CF_ACCESS_AUD));
+  return Boolean(passwordConfigured(env) || env.TCC_ACCESS_TOKEN?.trim() || env.TCC_AGENT_TOKEN?.trim() || (env.CF_ACCESS_TEAM_DOMAIN && env.CF_ACCESS_AUD));
 }
 
 export async function authorize(request: Request, env: AuthEnv): Promise<AuthResult> {
   if (!isConfigured(env)) return { ok: false, status: 503, error: 'auth_not_configured' };
-  if(!request.headers.has('Authorization')&&!request.headers.has('X-TCC-Token')&&await googleSessionValid(request,env))return {ok:true,actor:'owner',via:'google'};
+  if(!request.headers.has('Authorization')&&!request.headers.has('X-TCC-Token')&&await passwordSessionValid(request,env))return {ok:true,actor:'owner',via:'password'};
   const presented = bearerOf(request);
   if (presented) {
     if (presented.length >= 24 && safeEqual(presented, env.TCC_ACCESS_TOKEN?.trim() || '')) return { ok: true, actor: 'owner', via: 'bearer' };

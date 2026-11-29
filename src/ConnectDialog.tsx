@@ -59,6 +59,7 @@ export default function ConnectDialog({ onClose }: { onClose: () => void }) {
           </>
         ) : (
           <>
+            <p><a href="/api/private-kanashin?bank=all">メールアドレスとパスワードでログイン</a></p>
             <div className="connect-form">
               <input inputMode="text" autoCapitalize="characters" autoComplete="off" placeholder="ペアリングコード（8文字）" value={pairDraft} onChange={(e) => setPairDraft(e.target.value)} aria-label="ペアリングコード" />
               <button type="button" onClick={() => void connectWithPair()} disabled={status === 'checking'}>{status === 'checking' ? '確認中…' : 'コードで接続'}</button>

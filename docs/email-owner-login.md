@@ -1,0 +1,7 @@
+# Owner email/password login
+The property dashboard, bank selection, favorites and private datasets are unchanged. Google OAuth has been removed at the owner's request. Existing bearer tokens, pairing and scoped agent/MCP credentials are preserved.
+- The designated owner email is already configured in the Pages production GOOGLE_OWNER_EMAIL setting. TCC_LOGIN_EMAIL may override it only if explicitly authorized.
+- An authorized administrator must set TCC_LOGIN_PASSWORD in the Cloudflare Pages project's production Settings > Variables and Secrets as an encrypted secret. Choose a unique randomly generated password at least 16 characters long. Do not reuse the Google account password or put the secret in Git, Notion, Drive, or chat.
+- Until the secret is set, email/password login is disabled and anonymous access remains protected. No default password.
+- The encrypted password is compared using fixed-size SHA-256 digests, and a separate signed session cookie is derived using domain-separated HMAC with the existing server-side owner key; no raw owner token or password is returned. Password/owner-key rotation invalidates sessions. Session duration 30 days (browser policies may reduce it). Logout clears the cookie. Per-IP KV throttling is best effort, not an atomic global rate limit.
+- Verify login with the authorized account, repeat navigation, wrong credential rejection, all 114 archive cards and favorites, bank filters, scoped MCP and logout before declaring usable. Do not bypass a credential-setting safety stop.

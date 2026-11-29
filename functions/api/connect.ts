@@ -6,7 +6,7 @@
  */
 import { jsonResponse, OWNER_COOKIE, safeEqual, type AuthEnv } from '../_lib/auth';
 
-import {clearGoogleSession} from '../_lib/google-owner';
+import {clearPasswordSession} from '../_lib/password-owner';
 
 const cookie = (value: string, maxAge: number) =>
   `${OWNER_COOKIE}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
@@ -23,7 +23,7 @@ export const onRequestGet: PagesFunction<AuthEnv> = async ({ request, env }) => 
 };
 
 export const onRequestDelete: PagesFunction<AuthEnv> = async () => {
- const r=jsonResponse({ok:true},200,{'Set-Cookie':cookie('',0)});r.headers.append('Set-Cookie',clearGoogleSession());return r;
+ const r=jsonResponse({ok:true},200,{'Set-Cookie':cookie('',0)});r.headers.append('Set-Cookie',clearPasswordSession());return r;
 };
 
 // Validate owner credentials and persist the existing owner session without URL secrets.
