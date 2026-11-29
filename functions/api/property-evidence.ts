@@ -55,13 +55,35 @@ export function contactProgress(events:D[],storedAction='',now=new Date()){
  };
 }
 
+// Only explicit, current evidence can promote a property to green. DB active is not proof.
+export function saleStatus(events:D[], now=new Date(), dbStatus=''){
+ const positive=/^(sale_confirmed|販売中|販売確認済)$/;
+ const negative=/^(sold|成約済|売却済|listing_ended|掲載終了|商談中|listing_link_invalid|listing_unverified)$/;
+ const stamp=(x:D)=>{const t=str(x.event_at)||str(x.sent_at);return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:\d{2})$/.test(t)?Date.parse(t):NaN};
+ const fresh=(x:D)=>{const t=stamp(x);return Number.isFinite(t)&&t<=now.getTime()&&now.getTime()-t<86400000};
+ const relevant=events.filter(x=>positive.test(str(x.result))||negative.test(str(x.result))||str(x.result)==='listing_verified');
+ const latest=relevant[0];
+ const red=(label='販売未確認')=>({tone:'red',label,checkedAt:latest?str(latest.event_at)||str(latest.sent_at):'',validUntil:'',evidenceLink:''});
+ if(!latest)return red();
+ const result=str(latest.result);
+ if(/^(sold|成約済|売却済|listing_ended|掲載終了)$/.test(result)&&directRef(latest))return {tone:'closed',label:/^(sold|成約済|売却済)$/.test(result)?'成約・売却確認済':'掲載終了・販売未確認',checkedAt:str(latest.event_at)||str(latest.sent_at),validUntil:'',evidenceLink:directRef(latest)};
+ if(result==='listing_link_invalid')return red('掲載リンク異常・販売未確認');
+ if(result==='商談中')return red('商談中・販売要確認');
+ if(negative.test(result)||dbStatus==='ended')return red();
+ // Producer must persist an explicit listing_verified event and a separate inbound sale confirmation.
+ const proof=relevant.find(x=>positive.test(str(x.result))&&['in','inbound','received'].includes(str(x.direction))&&!!directRef(x)&&!!str(x.evidence_kind));
+ const listing=relevant.find(x=>str(x.result)==='listing_verified'&&str(x.evidence_kind)==='listing_identity_verified'&&!!url(x.source_url));
+ if(!proof||!listing||!fresh(proof)||!fresh(listing)||str(proof.source_url)!==str(listing.source_url))return red();
+ if(relevant.some(x=>negative.test(str(x.result))&&(!Number.isFinite(stamp(x))||stamp(x)>=Math.min(stamp(proof),stamp(listing)))))return red();
+ return {tone:'green',label:'販売中確認済',checkedAt:new Date(Math.min(stamp(proof),stamp(listing))).toISOString(),validUntil:new Date(Math.min(stamp(proof),stamp(listing))+86400000).toISOString(),evidenceLink:directRef(proof)};
+}
 export const onRequestGet:PagesFunction<Env>=async({request,env})=>{
  const a=await authorize(request,env);if(!a.ok)return jsonResponse({error:a.error},a.status);if(a.actor!=='owner')return jsonResponse({error:'owner_required'},403);
  if(!env.HIRO_DATA)return jsonResponse({error:'storage_unavailable'},503);
  const q=new URL(request.url).searchParams,k=q.get('key')||'',id=q.get('id')||'',source=q.get('source')||'';
  if(!k||k.length>256||!id||id.length>160||!['property','ranking','archive'].includes(source))return jsonResponse({error:'invalid_identity'},400);
  try{
- let urls:string[]=[],storedAction='',saleText='販売状況は未確認。掲載情報と成約を区別しています。';
+ let dbStatus='',urls:string[]=[],storedAction='',saleText='販売状況は未確認。掲載情報と成約を区別しています。';
  if(source==='archive'){
   if(k!==id)return jsonResponse({error:'invalid_identity'},400);
   const html=await env.TCC_STATE?.get(REPORT_KEY);
@@ -71,7 +93,7 @@ export const onRequestGet:PagesFunction<Env>=async({request,env})=>{
  }else{
   const r=await liveGet(env.HIRO_DATA,id,source) as D|null;if(!r||r.canonical_id!==k)return jsonResponse({error:'identity_changed_reload'},409);
   if(source==='ranking')urls.push(rankAd(r));
-  if(source==='property'){urls.push(ad(r.source_url));try{storedAction=str(JSON.parse(str(r.raw_json)||'{}')?.notion?.['次の一手'])}catch{/* not parsed */}saleText='D1記録：'+(r.status==='ended'?'掲載終了扱い（成約の確証ではない）':r.status==='active'?'active（現時点の販売中を保証しない）':'未確認')+' ｜ 最終観測 '+(str(r.last_seen)||'未確認')}
+  if(source==='property'){dbStatus=str(r.status);urls.push(ad(r.source_url));try{storedAction=str(JSON.parse(str(r.raw_json)||'{}')?.notion?.['次の一手'])}catch{/* not parsed */}saleText='D1記録：'+(r.status==='ended'?'掲載終了扱い（成約の確証ではない）':r.status==='active'?'active（現時点の販売中を保証しない）':'未確認')+' ｜ 最終観測 '+(str(r.last_seen)||'未確認')}
   const identity=await identityGet(env.HIRO_DATA,k);
   for(const x of identity.rows as D[]){if(!x.retired_alias&&['exact_ad','confirmed_target'].includes(str(x.identity_state)))urls.push(ad(x.source_url))}
  }
@@ -80,6 +102,6 @@ export const onRequestGet:PagesFunction<Env>=async({request,env})=>{
  if(urls.length){const r=await env.HIRO_DATA.prepare("SELECT source,source_url,notion_page,channel,direction,result,event_at,sent_at,counterpart,evidence_kind,message_id,thread_ref,next_follow FROM send_log WHERE source_url IN ("+urls.map(()=>'?').join(',')+") ORDER BY COALESCE(event_at,sent_at,updated_at) DESC LIMIT 100").bind(...urls).all<D>();if(!r.success)throw Error('read');events=r.results??[]}
  const mapped=events.map(x=>({direction:str(x.direction),nextFollow:str(x.next_follow),directLink:directRef(x),directKind:directRef(x).startsWith('https://mail.google.com/')?'gmail':directRef(x)?'media':'',at:str(x.event_at)||str(x.sent_at),channel:str(x.channel),result:str(x.result),counterpart:str(x.counterpart),evidence:str(x.evidence_kind),link:notion(x.notion_page)}));
  const saleEvents=mapped.filter(x=>/^(sold|listing_ended|sale_confirmed|販売中|販売確認済|掲載終了|成約済|商談中)$/.test(x.result));
- return jsonResponse({saleText,saleEvents,events:mapped,matchedUrls:urls.length,progress:contactProgress(events,storedAction),source:'D1 send_log exact listing URL only; Gmail live reconciliation separate'});
+ return jsonResponse({saleText,saleStatus:saleStatus(events,new Date(),dbStatus),saleEvents,events:mapped,matchedUrls:urls.length,progress:contactProgress(events,storedAction),source:'D1 send_log exact listing URL only; Gmail live reconciliation separate'});
  }catch{return jsonResponse({error:'evidence_read_failed'},503)}
 };
