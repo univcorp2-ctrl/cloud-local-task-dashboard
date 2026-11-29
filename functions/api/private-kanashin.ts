@@ -26,7 +26,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
        const base=await env.TCC_STATE?.get(REPORT_KEY);
        if(!base)return jsonResponse({error:'private_report_unavailable'},503);
        const revisions=await d1Store(env.HIRO_DATA).list();
-       body=(await linkArchiveIdentity(env.HIRO_DATA,archiveRows(renderReport(base,revisions),filters,detailSource==='archive'?detailId:undefined))).body;
+       body=(await linkArchiveIdentity(env.HIRO_DATA,archiveRows(renderReport(base,revisions),filters,detailSource==='archive'?detailId:undefined,base))).body;
      }else if(detailId&&['property','ranking'].includes(detailSource)){
        filters.page=1;filters.mode=detailSource==='ranking'?'ranked':'inventory';
        const r=await liveGet(env.HIRO_DATA,detailId,detailSource);
@@ -42,7 +42,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
    if(filters.mode==='archive'){
      const base=await env.TCC_STATE?.get(REPORT_KEY);
      if(!base)return jsonResponse({error:'private_report_unavailable'},503);
-     const archive=await linkArchiveIdentity(env.HIRO_DATA,archiveRows(renderReport(base,revisions),filters,detailSource==='archive'?detailId:undefined));html=renderUnified(filters,{total:0,rows:[],limit:25},stats,archive,ui);
+     const archive=await linkArchiveIdentity(env.HIRO_DATA,archiveRows(renderReport(base,revisions),filters,detailSource==='archive'?detailId:undefined,base));html=renderUnified(filters,{total:0,rows:[],limit:25},stats,archive,ui);
    }else if(detailId&&['property','ranking'].includes(detailSource)){
     filters.page=1;filters.mode=detailSource==='ranking'?'ranked':'inventory';
     const r=await liveGet(env.HIRO_DATA,detailId,detailSource);
