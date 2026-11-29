@@ -5,7 +5,7 @@ interface Env extends AuthEnv {HIRO_DATA?:D1Database;TCC_STATE?:KVNamespace}
 type D=Record<string,unknown>;
 const str=(v:unknown)=>typeof v==='string'?v:'';
 function url(v:unknown){try{const u=new URL(str(v));return u.protocol==='https:'&&!u.username&&!u.password?u.href:''}catch{return ''}}
-function notion(v:unknown){const s=str(v);const id=/^[0-9a-f-]{32,36}$/i.test(s)?s.replace(/-/g,''):s.match(/^https:\/\/(?:app\.notion\.com\/p\/|www\.notion\.so\/)([0-9a-f]{32})(?:[?#].*)?$/i)?.[1];return id&&id.length===32?'https://app.notion.com/p/'+id:''}
+function notion(v:unknown){const s=str(v);const id=/^[0-9a-f-]{32,36}$/i.test(s)?s.replace(/-/g,''):s.match(/^https:\/\/(?:app\.notion\.com\/p\/|www\.notion\.so\/)(?:[^/?#]*-)?([0-9a-f]{32})(?:[?#].*)?$/i)?.[1];return id&&id.length===32?'https://app.notion.com/p/'+id:''}
 
 /** Exact advertisement URL only; no address/title guessing, no cross-property thread expansion. */
 function ad(v:unknown){
@@ -17,23 +17,41 @@ function ad(v:unknown){
 function rankAd(r:D){
  try{const raw=JSON.parse(str(r.raw_json)||'{}');const first=Array.isArray(raw.links)?raw.links[0]:null;return ad(r.source_url)||ad(first?.url)}catch{return ad(r.source_url)}
 }
-function directRef(x:D){
+export function directRef(x:D){
  const ref=url(x.thread_ref);
  if(ref){const p=new URL(ref);
   if(p.hostname==='www.rakumachi.jp'&&/^\/message\/\d+\/?$/.test(p.pathname))return p.origin+p.pathname;
-  if(p.hostname==='mail.google.com'&&p.pathname.startsWith('/mail/')&&p.hash)return ref;
+  if(p.hostname==='mail.google.com'&&p.pathname.startsWith('/mail/')){
+   const account=p.searchParams.get('authuser')||p.pathname.match(/^\/mail\/u\/([^/]+)\/?$/)?.[1]||'';
+   const m=p.hash.match(/^#(?:all|inbox|sent|spam|trash)\/([a-f0-9]{12,32}|thread-f:\d{1,20}|msg-f:\d{1,20})$/i);
+   if(m){
+    const id=m[1].includes(':')?BigInt(m[1].split(':')[1]).toString(16):m[1];
+    if(/^[a-f0-9]{12,32}$/i.test(id)&&account.includes('@'))return 'https://mail.google.com/mail/u/?authuser='+encodeURIComponent(account)+'#all/'+id;
+    if(/^[a-f0-9]{12,32}$/i.test(id)&&/^\d+$/.test(account))return 'https://mail.google.com/mail/u/'+account+'/#all/'+id;
+    if(/^[a-f0-9]{12,32}$/i.test(id)&&!account)return 'https://mail.google.com/mail/#all/'+id;
+   }
+  }
  }
- if(/gmail/i.test([x.source,x.channel,x.evidence_kind].join(' '))&&/^[0-9a-f]{12,32}$/i.test(str(x.message_id)))return 'https://mail.google.com/mail/u/0/#all/'+str(x.message_id);
+ // No guessed account, search page or listing URL presented as exact mail.
  return '';
 }
-export function contactProgress(events:D[],storedAction=''){
+const closedResult=(r:unknown)=>/^(sold|listing_ended|declined|成約済|売却済|掲載終了|見送り|打ち切り)$/.test(str(r));
+const receivedResult=(r:unknown)=>/^(docs_received|replied|返信あり|資料受領)$/.test(str(r));
+export function contactProgress(events:D[],storedAction='',now=new Date()){
  const scheduled=events.find(x=>str(x.next_follow));
+ const due=scheduled?str(scheduled.next_follow):'';
+ const today=new Date(now.getTime()+9*3600000).toISOString().slice(0,10);
+ const valid=/^\d{4}-\d{2}-\d{2}/.test(due)&&Number.isFinite(Date.parse(due.slice(0,10)+'T00:00:00Z'));
+ const closed=closedResult(events[0]?.result);
+ const received=events.some(x=>receivedResult(x.result));
+ const overdueDays=valid&&!closed?Math.max(0,Math.floor((Date.parse(today)-Date.parse(due.slice(0,10)))/86400000)):0;
  return {
-  status:events.length?'連絡台帳に記録あり・原証で進捗確認':'連絡履歴の照合待ち（未送信とは断定しない）',
-  nextAction:storedAction|| (events.length?'受付・返信・資料・指値の最新状況を照合し、未回答のみ確認':'Gmail・媒体・受領資料・既存送信台帳を広告IDで照合'),
-  nextFollow:scheduled?str(scheduled.next_follow):'',
-  nextCheck:scheduled?'台帳記載の次回予定を確認':'既存毎時07分の巡回対象（個別期限の登録・実行は未確認）',
-  resend:'既送信・送信不明・既存停止を照合するまで再請求しない'
+  status:closed?'終了記録あり・原証確認':received?'返信・資料受領記録あり／当方の検収・判断を確認':events.length?'連絡台帳に記録あり・原証で進捗確認':'連絡履歴の照合待ち（未送信とは断定しない）',
+  nextAction:closed?'終了原証を確認し、催促しない':storedAction|| (received?'既受領資料・返信を精査し、当方の未回答と不足項目を確認':events.length?'受付・返信・資料・指値の最新状況を照合し、未回答のみ確認':'Gmail・媒体・受領資料・既存送信台帳を広告IDで照合'),
+  nextFollow:due,
+  overdueDays,
+  nextCheck:closed?'終了記録あり':overdueDays>0?'期限超過・優先照合が必要':scheduled?'台帳記載の次回予定を確認':'既存毎時巡回の個別期限登録・実行は未確認',
+  resend:closed||received?'既受領・終了原証を優先。再請求しない':'既送信・送信不明・既存停止を照合するまで再請求しない'
  };
 }
 
@@ -60,7 +78,7 @@ export const onRequestGet:PagesFunction<Env>=async({request,env})=>{
  urls=[...new Set(urls.filter(Boolean))].slice(0,50);
  let events:D[]=[];
  if(urls.length){const r=await env.HIRO_DATA.prepare("SELECT source,source_url,notion_page,channel,direction,result,event_at,sent_at,counterpart,evidence_kind,message_id,thread_ref,next_follow FROM send_log WHERE source_url IN ("+urls.map(()=>'?').join(',')+") ORDER BY COALESCE(event_at,sent_at,updated_at) DESC LIMIT 100").bind(...urls).all<D>();if(!r.success)throw Error('read');events=r.results??[]}
- const mapped=events.map(x=>({direction:str(x.direction),nextFollow:str(x.next_follow),directLink:directRef(x),at:str(x.event_at)||str(x.sent_at),channel:str(x.channel),result:str(x.result),counterpart:str(x.counterpart),evidence:str(x.evidence_kind),link:notion(x.notion_page)}));
+ const mapped=events.map(x=>({direction:str(x.direction),nextFollow:str(x.next_follow),directLink:directRef(x),directKind:directRef(x).startsWith('https://mail.google.com/')?'gmail':directRef(x)?'media':'',at:str(x.event_at)||str(x.sent_at),channel:str(x.channel),result:str(x.result),counterpart:str(x.counterpart),evidence:str(x.evidence_kind),link:notion(x.notion_page)}));
  const saleEvents=mapped.filter(x=>/^(sold|listing_ended|sale_confirmed|販売中|販売確認済|掲載終了|成約済|商談中)$/.test(x.result));
  return jsonResponse({saleText,saleEvents,events:mapped,matchedUrls:urls.length,progress:contactProgress(events,storedAction),source:'D1 send_log exact listing URL only; Gmail live reconciliation separate'});
  }catch{return jsonResponse({error:'evidence_read_failed'},503)}
