@@ -125,10 +125,13 @@ async function openEvidence(b){
  box.hidden=!box.hidden;b.setAttribute('aria-expanded',String(!box.hidden));if(box.hidden)return;
  box.textContent='記録取得中…';b.disabled=true;
  try{const q=new URLSearchParams({key:f.dataset.fav,id:f.dataset.sourceId||f.dataset.legacyFav||f.dataset.fav,source:f.dataset.source||'archive'});const r=await fetch('/api/property-evidence?'+q,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('read');const d=await r.json();
- box.replaceChildren();const h=document.createElement('p');h.textContent=kind==='sale'?d.saleText:'保存済み連絡記録（メール本文のライブ取得ではありません）';box.append(h);
- const rows=kind==='sale'?d.saleEvents:d.events;if(!rows.length){const p=document.createElement('p');p.textContent='一致する記録なし・未確認';box.append(p)}
- for(const x of rows){const p=document.createElement('p');p.textContent=[x.at||'日時未確認',x.channel,x.result,x.counterpart,x.evidence].filter(Boolean).join(' ｜ ');box.append(p);if(x.link){const a=document.createElement('a');a.href=x.link;a.target='_blank';a.rel='noopener noreferrer';a.textContent='記録を開く';box.append(a)}}
- }catch{box.textContent='取得できませんでした。閉じて再度開いてください。'}finally{b.disabled=false}
+ box.replaceChildren();const h=document.createElement('p');h.textContent=kind==='sale'?d.saleText:(d.progress?.status||'連絡記録の照合・進捗確認');box.append(h);
+ const appendLine=(label,value)=>{const p=document.createElement('p');p.textContent=label+'：'+value;box.append(p)};
+ const appendLink=(href,label)=>{try{const u=new URL(href);if(u.protocol!=='https:'||u.username||u.password)return;const a=document.createElement('a');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=label;box.append(a)}catch{}};
+ if(kind==='mail'){appendLine('次の行動',d.progress?.nextAction||'既存メール・媒体・資料を物件IDで照合');appendLine('次回確認・台帳予定',d.progress?.nextFollow||d.progress?.nextCheck||'個別予定未登録・照合が必要');appendLine('再請求',d.progress?.resend||'送信済み・停止条件の照合まで再送しない')}
+ const rows=kind==='sale'?(d.saleEvents||[]):(d.events||[]);if(!rows.length){appendLine('確認状況','原証照合待ち。未送信・未販売とは断定しません。')}
+ for(const x of rows){appendLine('記録',[x.at||'日時未確認',x.channel,x.direction,x.result,x.counterpart,x.evidence].filter(Boolean).join(' ｜ '));if(x.nextFollow)appendLine('記録上の次回予定',x.nextFollow);if(x.directLink)appendLink(x.directLink,'メール・媒体の原証を開く');if(x.link)appendLink(x.link,'台帳記録を開く')}
+ }catch{box.textContent='履歴の取得失敗・調査未完。次回巡回で接続と台帳を確認する対象です。再送は照合完了まで保留。'}finally{b.disabled=false}
 }
 document.addEventListener('click',event=>{const b=event.target.closest?.('[data-exclude],[data-restore],[data-evidence]');if(!b||b.disabled)return;if(b.hasAttribute('data-evidence'))void openEvidence(b);else void changeExclusion(b,b.hasAttribute('data-restore'))});
 exToggle.addEventListener('click',()=>{exOnly=!exOnly;only=false;generation++;favoriteSignature='';paint();if(exOnly){if(!exReady)void syncExclusions();exResults.scrollIntoView?.({block:'start'})}else maybeMore()});
