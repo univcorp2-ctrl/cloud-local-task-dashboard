@@ -14,6 +14,7 @@ const bank=path('融資候補銀行'),score=path('総合点'),stage=path('パイ
 const safeScore=(expr:string)=>"CASE WHEN typeof("+expr+") IN ('integer','real') AND "+expr+" BETWEEN 0 AND 100 THEN "+expr+" ELSE NULL END";
 const storedScore=safeScore(score);
 const preliminary=(alias:string,field:string)=>"(SELECT ps."+field+" FROM property_preliminary_scores ps WHERE ps.property_id="+alias+".property_id AND ps.source_row_hash="+alias+".row_hash AND ps.formula_sha='c76284c9d92c6a7ab55593a0f5d117764dd74e14')";
+const rankPrelim=(alias:string,field:string)=>"(SELECT ps."+field+" FROM property_preliminary_scores ps WHERE ps.property_id='ranking:'||"+alias+".list||':'||"+alias+".rid AND ps.source_row_hash=(SELECT generation_id FROM ranking_active_generation WHERE id=1) AND ps.formula_sha='c76284c9d92c6a7ab55593a0f5d117764dd74e14')";
 const effectiveScore="COALESCE("+storedScore+","+preliminary('properties','total_score')+")";
 const scoreWhere=(f:Search,expr:string)=>f.scored==='yes'?' AND ('+expr+') IS NOT NULL':f.scored==='no'?' AND ('+expr+') IS NULL':'';
 const deny="'見送り','買付済','成約済','売却済','掲載終了','販売終了','重複統合済','失効','紹介停止','HOLD','本人承認待ち','本人GO待ち','外部回答待ち'";
@@ -52,7 +53,8 @@ function genreWhere(value:string,expr:string,args:unknown[]){
 export function liveSql(f:Search){
  const args:unknown[]=[];
  if(f.mode==='ranked'){
-  let w="list='reco'"+scoreWhere(f,safeScore('total_score'));
+  const rankScore="COALESCE("+safeScore('r.total_score')+","+rankPrelim('r','total_score')+")";
+  let w="list='reco'"+scoreWhere(f,'effective_score');
   if(f.area==='unknown')w+=" AND (address IS NULL OR trim(address)='')";
   else if(f.area!=='all'){w+=' AND address LIKE ?';args.push(f.area+'%')}
   if(f.q){w+=" AND instr(COALESCE(name,'')||' '||COALESCE(address,''),?)>0";args.push(f.q)}
@@ -61,8 +63,8 @@ export function liveSql(f:Search){
   const bankExpr="COALESCE(json_extract("+safe+",'$.fmt.loan2.\"②打診すべき銀行\"'),'')||' '||COALESCE(json_extract("+safe+",'$.loan'),'')";
   w+=bankWhere(f,bankExpr,args);
   if(f.source!=='all'){w+=" AND EXISTS (SELECT 1 FROM json_each("+safe+",'$.sources') WHERE value=?)";args.push(f.source)}
-  const cte="WITH ranked_input AS (SELECT r.*,i.canonical_id,i.identity_state,i.matched_source_id FROM v_rank_active r JOIN v_property_rank_identity i ON i.list=r.list AND i.rid=r.rid), r AS (SELECT *,ROW_NUMBER() OVER(PARTITION BY canonical_id ORDER BY total_score DESC,pos,rid) AS rn FROM ranked_input WHERE "+w+")";
-  return {args,count:cte+' SELECT count(*) n FROM r WHERE rn=1',rows:cte+" SELECT COALESCE(NULLIF(property_id,''),rid) AS id,'ranking' AS source,name,address,station,kind AS genre,price AS price_text,yield AS yield_text,structure,built AS built_text,"+safeScore('total_score')+" AS score,rank,ai_status,top_risk,notion_url AS notion_page,drive_url,run_at AS last_seen,canonical_id,identity_state,matched_source_id,raw_json FROM r WHERE rn=1 ORDER BY "+(f.sort==='new'?'run_at DESC,total_score DESC':'total_score DESC,run_at DESC')+",id LIMIT ? OFFSET ?"};
+  const cte="WITH ranked_input AS (SELECT r.*,i.canonical_id,i.identity_state,i.matched_source_id,"+rankScore+" AS effective_score,CASE WHEN "+safeScore('r.total_score')+" IS NULL THEN "+rankPrelim('r','score_json')+" END AS preliminary_json,"+rankPrelim('r','rank')+" AS preliminary_rank FROM v_rank_active r JOIN v_property_rank_identity i ON i.list=r.list AND i.rid=r.rid), r AS (SELECT *,ROW_NUMBER() OVER(PARTITION BY canonical_id ORDER BY effective_score DESC,pos,rid) AS rn FROM ranked_input WHERE "+w+")";
+  return {args,count:cte+' SELECT count(*) n FROM r WHERE rn=1',rows:cte+" SELECT COALESCE(NULLIF(property_id,''),rid) AS id,'ranking' AS source,name,address,station,kind AS genre,price AS price_text,yield AS yield_text,structure,built AS built_text,effective_score AS score,CASE WHEN total_score IS NULL THEN COALESCE(preliminary_rank,rank) ELSE rank END AS rank,preliminary_json,ai_status,top_risk,notion_url AS notion_page,drive_url,run_at AS last_seen,canonical_id,identity_state,matched_source_id,raw_json FROM r WHERE rn=1 ORDER BY "+(f.sort==='new'?'run_at DESC,effective_score DESC':'effective_score DESC,run_at DESC')+",id LIMIT ? OFFSET ?"};
  }
  let w="status='active' AND price_man>0";
  if(f.mode==='new')w+=" AND first_seen>=date('now','+9 hours','-1 day')";
@@ -97,7 +99,7 @@ export async function liveSearchPage(db:D1Database,f:Search,limit=25){
 export async function sourceStats(db:D1Database){const r=await db.prepare("SELECT source,count(*) n,sum(status='active') active,sum(first_seen=date('now','+9 hours')) new_today,max(last_seen) last_seen FROM properties GROUP BY source ORDER BY n DESC").all();if(!r.success)throw Error('query_failed');return r.results??[]}
 export async function liveGet(db:D1Database,id:string,source:string){
  if(!id||id.length>160)throw Error('invalid_id');
- const sql=source==='ranking'?"SELECT r.*,i.canonical_id,i.identity_state,i.matched_source_id FROM v_rank_active r JOIN v_property_rank_identity i ON i.list=r.list AND i.rid=r.rid WHERE COALESCE(NULLIF(r.property_id,''),r.rid)=? ORDER BY CASE WHEN r.list='reco' THEN 0 ELSE 1 END,r.pos LIMIT 1":"SELECT p.*,i.canonical_id,i.identity_state,i.retired_alias,i.ad_rows,i.ad_sources,"+preliminary('p','total_score')+" AS preliminary_score,"+preliminary('p','score_json')+" AS preliminary_json,"+preliminary('p','rank')+" AS preliminary_rank FROM properties p JOIN v_property_identity i ON i.property_id=p.property_id WHERE p.property_id=? LIMIT 1";
+ const sql=source==='ranking'?"SELECT r.*,i.canonical_id,i.identity_state,i.matched_source_id,"+rankPrelim('r','total_score')+" AS preliminary_score,"+rankPrelim('r','score_json')+" AS preliminary_json,"+rankPrelim('r','rank')+" AS preliminary_rank FROM v_rank_active r JOIN v_property_rank_identity i ON i.list=r.list AND i.rid=r.rid WHERE COALESCE(NULLIF(r.property_id,''),r.rid)=? ORDER BY CASE WHEN r.list='reco' THEN 0 ELSE 1 END,r.pos LIMIT 1":"SELECT p.*,i.canonical_id,i.identity_state,i.retired_alias,i.ad_rows,i.ad_sources,"+preliminary('p','total_score')+" AS preliminary_score,"+preliminary('p','score_json')+" AS preliminary_json,"+preliminary('p','rank')+" AS preliminary_rank FROM properties p JOIN v_property_identity i ON i.property_id=p.property_id WHERE p.property_id=? LIMIT 1";
  const r=await db.prepare(sql).bind(id).all();if(!r.success)throw Error('query_failed');return r.results?.[0]??null;
 }
 export function propertyDetailRow(r:Record<string,unknown>|null,source:string){
@@ -105,8 +107,8 @@ export function propertyDetailRow(r:Record<string,unknown>|null,source:string){
  let notion:Record<string,unknown>={};try{const raw=JSON.parse(String(r.raw_json??'{}'));notion=raw.notion??{}}catch{/* no stored score */}
  const v=source==='ranking'?r.total_score:notion?.['総合点'];
  const stored=typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=100;
- const score=stored?v:source!=='ranking'&&typeof r.preliminary_score==='number'?r.preliminary_score:null;
- return {...r,id:r.property_id??r.rid,source:source==='ranking'?'ranking':r.source,price_text:source==='ranking'?r.price:undefined,yield_text:source==='ranking'?r.yield:undefined,built_text:source==='ranking'?r.built:undefined,score,preliminary_json:stored||source==='ranking'?null:r.preliminary_json,rank:source==='ranking'?r.rank:stored?notion?.['総合ランク']:r.preliminary_rank,bank:source==='ranking'?r.bank:notion?.['融資候補銀行'],pipeline:notion?.['パイプライン段階'],sale:notion?.['販売確認'],next_action:notion?.['次の一手'],top_risk:source==='ranking'?r.top_risk:notion?.['主なリスク'],last_seen:r.last_seen??r.run_at,notion_page:r.notion_page??r.notion_url};
+ const score=stored?v:typeof r.preliminary_score==='number'?r.preliminary_score:null;
+ return {...r,id:r.property_id??r.rid,source:source==='ranking'?'ranking':r.source,price_text:source==='ranking'?r.price:undefined,yield_text:source==='ranking'?r.yield:undefined,built_text:source==='ranking'?r.built:undefined,score,preliminary_json:stored?null:r.preliminary_json,rank:source==='ranking'?(stored?r.rank:r.preliminary_rank??r.rank):stored?notion?.['総合ランク']:r.preliminary_rank,bank:source==='ranking'?r.bank:notion?.['融資候補銀行'],pipeline:notion?.['パイプライン段階'],sale:notion?.['販売確認'],next_action:notion?.['次の一手'],top_risk:source==='ranking'?r.top_risk:notion?.['主なリスク'],last_seen:r.last_seen??r.run_at,notion_page:r.notion_page??r.notion_url};
 }
 export async function identityGet(db:D1Database,canonicalId:string){
  if(!canonicalId||canonicalId.length>256)throw Error('invalid_identity');
