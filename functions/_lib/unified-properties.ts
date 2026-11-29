@@ -2,12 +2,13 @@ import {PREFS,parseFilters,type Filters} from './property-filters';
 const bankAliases:Record<string,string[]>={kanashin:['かながわ信金','かながわ信用金庫','神奈川信金','神奈川信用金庫','神奈川の信金'],kanashin_db:['かながわ信金','かながわ信用金庫','神奈川信金','神奈川信用金庫','神奈川の信金'],shizuoka:['静岡銀行'],jfc:['日本政策金融公庫'],resona:['りそな銀行'],yokohama:['横浜銀行'],chiba:['千葉銀行'],shichijushichi:['七十七銀行'],kobe:['神戸信用金庫','神戸信金'],asuka:['あすか信用組合','あすか信組','飛鳥信用組合'],kiraboshi:['きらぼし銀行'],gunma:['群馬銀行'],tochigi:['栃木銀行'],ashikaga:['足利銀行']};
 const modes=['ranked','new','inventory','review','archive'] as const;
 export type Mode=typeof modes[number];
-export type Search=Filters&{mode:Mode;q:string;source:string;genre:string;structure:string;sort:string;scored:string};
+export type Search=Filters&{mode:Mode;q:string;source:string;genre:string;structure:string;sort:string;scored:string;maxPrice?:number;minYield?:number;maxWalk?:number;rebuild?:string};
 const sources=['all','notion','muse','terass','terass_house','cgs','estateboard','daiwa','ai_observation'];
 export function searchParams(url:string):Search{
  const u=new URL(url),p=u.searchParams;const f=parseFilters(url);
  const mode=p.get('mode') as Mode;const source=p.get('source')??'all';
- return {...f,bank:p.has('bank')?f.bank:'all',mode:modes.includes(mode)?mode:p.get('bank')==='kanashin'?'archive':'ranked',q:(p.get('q')??'').trim().slice(0,80),source:sources.includes(source)?source:'all',genre:(p.get('genre')??'').trim().slice(0,40),structure:(p.get('structure')??'').trim().slice(0,40),sort:p.get('sort')==='new'||(!p.has('sort')&&mode==='new')?'new':'score',scored:['yes','no'].includes(p.get('scored')??'')?p.get('scored')!:'all'};
+ const positive=(key:string,max:number)=>{const raw=p.get(key);const v=Number(raw);return raw&&Number.isFinite(v)&&v>0&&v<=max?v:undefined};
+ return {...f,bank:p.has('bank')?f.bank:'all',mode:(mode==='ranked'||mode==='archive')&&(positive('maxPrice',1000000)||positive('minYield',100)||positive('maxWalk',180)||p.get('rebuild')==='yes')?'inventory':modes.includes(mode)?mode:p.get('bank')==='kanashin'?'archive':'inventory',q:(p.get('q')??'').trim().slice(0,80),source:sources.includes(source)?source:'all',genre:(p.get('genre')??'').trim().slice(0,40),structure:(p.get('structure')??'').trim().slice(0,40),sort:p.get('sort')==='new'||(!p.has('sort')&&mode==='new')?'new':'score',scored:['yes','no'].includes(p.get('scored')??'')?p.get('scored')!:'all',...(positive('maxPrice',1000000)?{maxPrice:positive('maxPrice',1000000)}:{}),...(positive('minYield',100)?{minYield:positive('minYield',100)}:{}),...(positive('maxWalk',180)?{maxWalk:positive('maxWalk',180)}:{}),...(p.get('rebuild')==='yes'?{rebuild:'yes'}:{})};
 }
 const path=(k:string)=>"json_extract(CASE WHEN json_valid(raw_json) THEN raw_json ELSE '{}' END,'$.notion.\""+k+"\"')";
 const bank=path('融資候補銀行'),score=path('総合点'),stage=path('パイプライン段階'),sale=path('販売確認'),status=path('ステータス');
@@ -68,6 +69,10 @@ export function liveSql(f:Search){
  }
  let w="status='active' AND price_man>0";
  if(f.mode==='new')w+=" AND first_seen>=date('now','+9 hours','-1 day')";
+ if(f.maxPrice){w+=" AND price_man<=?";args.push(f.maxPrice)}
+ if(f.minYield){w+=" AND gross_yield>=?";args.push(f.minYield)}
+ if(f.maxWalk){w+=" AND walk_min BETWEEN 0 AND ?";args.push(f.maxWalk)}
+ if(f.rebuild==='yes')w+=" AND lower(trim(COALESCE(rebuild_ok,''))) IN ('可','再建築可','yes','true','1')";
  if(f.mode==='review')w+=" AND source='notion' AND COALESCE("+stage+",'') NOT IN ("+deny+") AND COALESCE("+status+",'') NOT IN ("+deny+") AND COALESCE("+sale+",'') NOT IN ("+deny+") AND COALESCE("+path('次の一手')+",'') NOT LIKE '%重複統合済%' AND COALESCE(rebuild_ok,'') NOT IN ('不可','再建築不可','false','0') AND COALESCE(hazard,'') NOT IN ('赤','レッド','レッドゾーン')";
  if(f.area==='unknown')w+=" AND (pref IS NULL OR trim(pref)='')";
  else if(f.area!=='all'){w+=' AND pref=?';args.push(f.area)}
