@@ -7,7 +7,7 @@ const sources=['all','notion','muse','terass','terass_house','cgs','estateboard'
 export function searchParams(url:string):Search{
  const u=new URL(url),p=u.searchParams;const f=parseFilters(url);
  const mode=p.get('mode') as Mode;const source=p.get('source')??'all';
- return {...f,bank:p.has('bank')?f.bank:'all',mode:modes.includes(mode)?mode:p.get('bank')==='kanashin'?'archive':'ranked',q:(p.get('q')??'').trim().slice(0,80),source:sources.includes(source)?source:'all',genre:(p.get('genre')??'').trim().slice(0,40),structure:(p.get('structure')??'').trim().slice(0,40),sort:p.get('sort')==='score'?'score':p.get('sort')==='new'||mode==='new'||mode==='inventory'?'new':'score'};
+ return {...f,bank:p.has('bank')?f.bank:'all',mode:modes.includes(mode)?mode:p.get('bank')==='kanashin'?'archive':'ranked',q:(p.get('q')??'').trim().slice(0,80),source:sources.includes(source)?source:'all',genre:(p.get('genre')??'').trim().slice(0,40),structure:(p.get('structure')??'').trim().slice(0,40),sort:p.get('sort')==='score'?'score':p.get('sort')==='new'||mode==='new'||(mode==='inventory'&&p.get('genre')!=='戸建')?'new':'score'};
 }
 const path=(k:string)=>"json_extract(CASE WHEN json_valid(raw_json) THEN raw_json ELSE '{}' END,'$.notion.\""+k+"\"')";
 const bank=path('融資候補銀行'),score=path('総合点'),stage=path('パイプライン段階'),sale=path('販売確認'),status=path('ステータス');
@@ -32,7 +32,7 @@ function structureWhere(value:string,args:unknown[]){
  for(const x of structureExcluded[value]??[]){w+=' AND instr('+col+',?)=0';args.push(x)}
  return w;
 }
-const genreTerms=(value:string)=>value==='宿泊'?['宿泊','ホテル','旅館','民泊','簡易宿所','ヴィラ']:value==='店舗'?['店舗','事務所','オフィス']:[value];
+const genreTerms=(value:string)=>value==='戸建'?['戸建','HOUSE_RESIDENTIAL','HOUSE_INVESTMENT']:value==='宿泊'?['宿泊','ホテル','旅館','民泊','簡易宿所','ヴィラ']:value==='店舗'?['店舗','事務所','オフィス']:[value];
 export function matchesGenre(value:string,raw:string,name:string){
  return !value||(genreTerms(value).some(x=>raw.includes(x))&&!(value==='戸建'&&/一括|一棟アパート/.test(name))&&!(value==='戸建'&&raw.includes('アパート'))&&!(value==='マンション'&&raw.includes('区分')));
 }
@@ -68,7 +68,11 @@ export function liveSql(f:Search){
  w+=genreWhere(f.genre,"COALESCE(genre,'')",args);w+=structureWhere(f.structure,args);
  w+=bankWhere(f,bank,args);
  // Keep source IDs distinct. Never merge different physical assets using approximate match_key.
- const fields="property_id AS id,source,source_url,name,address,pref,station,line,walk_min,genre,price_man,gross_yield,rent_year_man,structure,built_year,land_m2,building_m2,units,rebuild_ok,hazard,first_seen,last_seen,notion_page,"+bank+" AS bank,CAST("+score+" AS REAL) AS score,"+path('総合ランク')+" AS rank,"+stage+" AS pipeline,"+sale+" AS sale,"+path('次の一手')+" AS next_action,"+path('主なリスク')+" AS top_risk";
+ const prelim="(SELECT ps.total_score FROM property_preliminary_scores ps WHERE ps.property_id=properties.property_id AND ps.source_row_hash=properties.row_hash AND ps.formula_sha='c76284c9d92c6a7ab55593a0f5d117764dd74e14')";
+ const prelimJson=prelim.replace('ps.total_score','ps.score_json');
+ const storedScore="CASE WHEN json_type(CASE WHEN json_valid(raw_json) THEN raw_json ELSE '{}' END,'$.notion.総合点') IN ('integer','real') AND CAST("+score+" AS REAL) BETWEEN 0 AND 100 THEN CAST("+score+" AS REAL) END";
+ const effectiveScore="COALESCE("+storedScore+","+prelim+")";
+ const fields="property_id AS id,source,source_url,name,address,pref,station,line,walk_min,genre,price_man,gross_yield,rent_year_man,structure,built_year,land_m2,building_m2,units,rebuild_ok,hazard,first_seen,last_seen,notion_page,"+bank+" AS bank,"+effectiveScore+" AS score,CASE WHEN "+storedScore+" IS NOT NULL THEN 'notion' WHEN "+prelim+" IS NOT NULL THEN 'preliminary' ELSE 'unscored' END AS score_source,CASE WHEN "+storedScore+" IS NULL THEN "+prelimJson+" END AS raw_json,"+path('総合ランク')+" AS rank,"+stage+" AS pipeline,"+sale+" AS sale,"+path('次の一手')+" AS next_action,"+path('主なリスク')+" AS top_risk";
  const order=f.sort==='new'?'first_seen DESC,property_id':'score DESC,gross_yield DESC,last_seen DESC,property_id';
  const useIndex=(f.mode==='new'||f.mode==='inventory')&&f.sort==='new'&&f.area==='all'&&f.source==='all'&&f.bank==='all'&&!f.q&&!f.genre&&!f.structure;
  const from='properties'+(useIndex?' INDEXED BY idx_prop_web_first_seen':'');
@@ -93,6 +97,16 @@ export async function liveGet(db:D1Database,id:string,source:string){
  if(!id||id.length>160)throw Error('invalid_id');
  const sql=source==='ranking'?"SELECT r.*,i.canonical_id,i.identity_state,i.matched_source_id FROM v_rank_active r JOIN v_property_rank_identity i ON i.list=r.list AND i.rid=r.rid WHERE COALESCE(NULLIF(r.property_id,''),r.rid)=? ORDER BY CASE WHEN r.list='reco' THEN 0 ELSE 1 END,r.pos LIMIT 1":"SELECT p.*,i.canonical_id,i.identity_state,i.retired_alias,i.ad_rows,i.ad_sources FROM properties p JOIN v_property_identity i ON i.property_id=p.property_id WHERE p.property_id=? LIMIT 1";
  const r=await db.prepare(sql).bind(id).all();if(!r.success)throw Error('query_failed');return r.results?.[0]??null;
+}
+export async function propertyDisplayScore(db:D1Database,row:Record<string,unknown>){
+ let raw:Record<string,unknown>={};try{const v=JSON.parse(String(row.raw_json??'{}'));if(v&&typeof v==='object'&&!Array.isArray(v))raw=v}catch{}
+ const notion=raw.notion&&typeof raw.notion==='object'?raw.notion as Record<string,unknown>:{};
+ const v=notion['総合点'];
+ if(typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=100)return {score:v,rank:notion['総合ランク'],score_source:'notion',raw_json:row.raw_json};
+ const p=await db.prepare("SELECT total_score,score_json FROM property_preliminary_scores WHERE property_id=? AND source_row_hash=? AND formula_sha=?").bind(row.property_id,row.row_hash,'c76284c9d92c6a7ab55593a0f5d117764dd74e14').all<Record<string,unknown>>();
+ if(!p.success)throw Error('score_read_failed');
+ const sc=p.results?.[0];if(!sc)return {score:undefined,score_source:'unscored',raw_json:row.raw_json};
+ return {score:sc.total_score,score_source:'preliminary',raw_json:sc.score_json};
 }
 export async function identityGet(db:D1Database,canonicalId:string){
  if(!canonicalId||canonicalId.length>256)throw Error('invalid_identity');

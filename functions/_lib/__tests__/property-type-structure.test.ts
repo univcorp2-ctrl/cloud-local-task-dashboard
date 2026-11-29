@@ -4,9 +4,9 @@ import {renderUnified,archiveRows} from '../unified-property-render';
 describe('property type and construction selectors',()=>{
  it('combines type and structure in ranked and inventory queries, binding both copies',()=>{
   const f=searchParams('https://x/?mode=inventory&genre=戸建&structure=木造');
-  const q=liveSql(f);expect(q.args).toEqual(['戸建','木造','木質','W造','戸建','木造','木質','W造']);
+  const q=liveSql(f);expect(q.args).toEqual(['戸建','HOUSE_RESIDENTIAL','HOUSE_INVESTMENT','木造','木質','W造','戸建','HOUSE_RESIDENTIAL','HOUSE_INVESTMENT','木造','木質','W造']);
   expect(q.rows).toContain("一括");expect(q.rows).toContain("COALESCE(structure");
-  expect(liveSql({...f,mode:'ranked'}).args).toEqual(['戸建','木造','木質','W造']);
+  expect(liveSql({...f,mode:'ranked'}).args).toEqual(['戸建','HOUSE_RESIDENTIAL','HOUSE_INVESTMENT','木造','木質','W造']);
  });
  it('does not confuse RC with SRC or steel with light steel',()=>{
   expect(matchesStructure('RC','SRC造')).toBe(false);expect(matchesStructure('RC','鉄筋コンクリート造')).toBe(true);
