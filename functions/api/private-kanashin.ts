@@ -1,6 +1,6 @@
 /** Owner-only report; source snapshot stays in private KV. */
 import { authorize, jsonResponse, type AuthEnv } from '../_lib/auth';
-import {googleConfigured} from '../_lib/google-owner';
+import {passwordConfigured} from '../_lib/password-owner';
 import { propertyLoginPage } from '../_lib/property-login';
 import { d1Store, renderReport, REPORT_KEY } from '../_lib/kanashin';
 import { searchParams,liveSearch,liveSearchPage,liveGet,sourceStats } from '../_lib/unified-properties';
@@ -10,7 +10,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
  const auth = await authorize(request, env);
  if (!auth.ok) {
    const u=new URL(request.url);
-   if((auth.status===401||auth.status===403)&&!request.headers.has('Authorization')&&!request.headers.has('X-TCC-Token')&&!request.headers.has('Cf-Access-Jwt-Assertion')&&request.headers.get('Accept')?.includes('text/html')&&!u.searchParams.has('fragment'))return propertyLoginPage(googleConfigured(env),u.pathname+u.search);
+   if((auth.status===401||auth.status===403)&&!request.headers.has('Authorization')&&!request.headers.has('X-TCC-Token')&&!request.headers.has('Cf-Access-Jwt-Assertion')&&request.headers.get('Accept')?.includes('text/html')&&!u.searchParams.has('fragment'))return propertyLoginPage(passwordConfigured(env));
    return jsonResponse({ error: auth.error }, auth.status);
  }
  if (auth.actor !== 'owner') return jsonResponse({ error: 'owner_token_required' }, 403);
