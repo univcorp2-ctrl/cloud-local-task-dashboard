@@ -21,6 +21,7 @@ export function directRef(x:D){
  const ref=url(x.thread_ref);
  if(ref){const p=new URL(ref);
   if(p.hostname==='www.rakumachi.jp'&&/^\/message\/\d+\/?$/.test(p.pathname))return p.origin+p.pathname;
+  if(p.hostname==='www.kenbiya.com'&&/^\/request\/\d+\/[a-z0-9]+\/?$/i.test(p.pathname))return p.origin+p.pathname;
   if(p.hostname==='mail.google.com'&&p.pathname.startsWith('/mail/')){
    const account=p.searchParams.get('authuser')||p.pathname.match(/^\/mail\/u\/([^/]+)\/?$/)?.[1]||'';
    const m=p.hash.match(/^#(?:all|inbox|sent|spam|trash)\/([a-f0-9]{12,32}|thread-f:\d{1,20}|msg-f:\d{1,20})$/i);
@@ -78,7 +79,8 @@ export const onRequestGet:PagesFunction<Env>=async({request,env})=>{
  urls=[...new Set(urls.filter(Boolean))].slice(0,50);
  let events:D[]=[];
  if(urls.length){const r=await env.HIRO_DATA.prepare("SELECT source,source_url,notion_page,channel,direction,result,event_at,sent_at,counterpart,evidence_kind,message_id,thread_ref,next_follow FROM send_log WHERE source_url IN ("+urls.map(()=>'?').join(',')+") ORDER BY COALESCE(event_at,sent_at,updated_at) DESC LIMIT 100").bind(...urls).all<D>();if(!r.success)throw Error('read');events=r.results??[]}
- const mapped=events.map(x=>({direction:str(x.direction),nextFollow:str(x.next_follow),directLink:directRef(x),directKind:directRef(x).startsWith('https://mail.google.com/')?'gmail':directRef(x)?'media':'',at:str(x.event_at)||str(x.sent_at),channel:str(x.channel),result:str(x.result),counterpart:str(x.counterpart),evidence:str(x.evidence_kind),link:notion(x.notion_page)}));
+ const verifiedRef=(x:D)=>['gmail_message_read','media_message_read'].includes(str(x.evidence_kind))?directRef(x):'';
+ const mapped=events.map(x=>({direction:str(x.direction),nextFollow:str(x.next_follow),directLink:verifiedRef(x),directKind:verifiedRef(x).startsWith('https://mail.google.com/')?'gmail':verifiedRef(x)?'media':'',at:str(x.event_at)||str(x.sent_at),channel:str(x.channel),result:str(x.result),counterpart:str(x.counterpart),evidence:str(x.evidence_kind),link:notion(x.notion_page)}));
  const saleEvents=mapped.filter(x=>/^(sold|listing_ended|sale_confirmed|販売中|販売確認済|掲載終了|成約済|商談中)$/.test(x.result));
  return jsonResponse({saleText,saleEvents,events:mapped,matchedUrls:urls.length,progress:contactProgress(events,storedAction),source:'D1 send_log exact listing URL only; Gmail live reconciliation separate'});
  }catch{return jsonResponse({error:'evidence_read_failed'},503)}

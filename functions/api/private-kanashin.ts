@@ -4,13 +4,13 @@ import {passwordConfigured} from '../_lib/password-owner';
 import { propertyLoginPage } from '../_lib/property-login';
 import { d1Store, renderReport, REPORT_KEY } from '../_lib/kanashin';
 import { searchParams,liveSearch,liveSearchPage,liveGet,sourceStats,propertyDetailRow } from '../_lib/unified-properties';
-import { archiveRows,linkArchiveIdentity,renderUnified,renderPropertyCards } from '../_lib/unified-property-render';
+import { archiveRows,linkArchiveIdentity,renderUnified,renderPropertyCards,attachVerifiedContacts } from '../_lib/unified-property-render';
 interface Env extends AuthEnv { TCC_STATE?: KVNamespace; HIRO_DATA?: D1Database }
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
  const auth = await authorize(request, env);
  if (!auth.ok) {
    const u=new URL(request.url);
-   if((auth.status===401||auth.status===403)&&!request.headers.has('Authorization')&&!request.headers.has('X-TCC-Token')&&!request.headers.has('Cf-Access-Jwt-Assertion')&&request.headers.get('Accept')?.includes('text/html')&&!u.searchParams.has('fragment')){const response=propertyLoginPage(passwordConfigured(env));response.headers.set('X-Property-UI-Version','inventory-detail-check-20261201-v1');return response;}
+   if((auth.status===401||auth.status===403)&&!request.headers.has('Authorization')&&!request.headers.has('X-TCC-Token')&&!request.headers.has('Cf-Access-Jwt-Assertion')&&request.headers.get('Accept')?.includes('text/html')&&!u.searchParams.has('fragment')){const response=propertyLoginPage(passwordConfigured(env));response.headers.set('X-Property-UI-Version','direct-human-evidence-20261201-v1');return response;}
    return jsonResponse({ error: auth.error }, auth.status);
  }
  if (auth.actor !== 'owner') return jsonResponse({ error: 'owner_token_required' }, 403);
@@ -31,9 +31,9 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
        filters.page=1;filters.mode=detailSource==='ranking'?'ranked':'inventory';
        const r=await liveGet(env.HIRO_DATA,detailId,detailSource);
        const row=propertyDetailRow(r,detailSource);
-       body=renderPropertyCards(filters,row?[row]:[]);
-     }else body=renderPropertyCards(filters,await liveSearchPage(env.HIRO_DATA,filters));
-     return new Response(body,{headers:{'X-Property-UI-Version':'inventory-detail-check-20261201-v1','Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'}});
+       body=renderPropertyCards(filters,await attachVerifiedContacts(env.HIRO_DATA,row?[row]:[]));
+     }else body=renderPropertyCards(filters,await attachVerifiedContacts(env.HIRO_DATA,await liveSearchPage(env.HIRO_DATA,filters)));
+     return new Response(body,{headers:{'X-Property-UI-Version':'direct-human-evidence-20261201-v1','Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'}});
    }
    const cachedStats=async()=>{const key='private:property-source-stats:v1';try{const cached=await env.TCC_STATE?.get(key);if(cached){const d=JSON.parse(cached);if(Date.now()-d.at<60000&&Array.isArray(d.rows))return d.rows;}}catch{/* optional aggregate cache */}
      const rows=await sourceStats(env.HIRO_DATA!);try{await env.TCC_STATE?.put(key,JSON.stringify({at:Date.now(),rows}),{expirationTtl:120})}catch{/* cache is not required */}return rows};
@@ -47,11 +47,11 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     filters.page=1;filters.mode=detailSource==='ranking'?'ranked':'inventory';
     const r=await liveGet(env.HIRO_DATA,detailId,detailSource);
     const row=propertyDetailRow(r,detailSource);
-    html=renderUnified(filters,{total:row?1:0,rows:row?[row]:[],limit:25},stats,undefined,ui);
-   }else html=renderUnified(filters,await liveSearch(env.HIRO_DATA,filters),stats,undefined,ui);
+    html=renderUnified(filters,{total:row?1:0,rows:await attachVerifiedContacts(env.HIRO_DATA,row?[row]:[]),limit:25},stats,undefined,ui);
+   }else {const data=await liveSearch(env.HIRO_DATA,filters);html=renderUnified(filters,{...data,rows:await attachVerifiedContacts(env.HIRO_DATA,data.rows)},stats,undefined,ui);}
  }catch{return jsonResponse({error:'master_query_failed'},503)}
  return new Response(html,{headers:{
- 'X-Property-UI-Version':'inventory-detail-check-20261201-v1','Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive',
+ 'X-Property-UI-Version':'direct-human-evidence-20261201-v1','Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive',
  'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
  }});
 };
