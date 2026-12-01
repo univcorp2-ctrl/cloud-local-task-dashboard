@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {describe,it,expect} from 'vitest';
-import {passwordLogin,passwordConfigured,passwordSessionValid} from '../password-owner';
+import {passwordLogin,passwordConfigured,passwordSessionValid,passwordConfigurationIssues} from '../password-owner';
 import {authorize} from '../auth';
 import {propertyLoginPage} from '../property-login';
 const origin='https://cloud-local-task-dashboard.pages.dev';
@@ -14,6 +14,11 @@ describe('email/password owner login',()=>{
   expect((await passwordLogin(request('other@example.com',e.TCC_LOGIN_PASSWORD),e)).status).toBe(403);
   expect((await passwordLogin(request(e.GOOGLE_OWNER_EMAIL,'wrong'),e)).status).toBe(403);
   expect(await propertyLoginPage(false).text()).toContain('初回パスワード設定');
+ });
+ it('reports only non-secret readiness reason codes',()=>{
+  const e=fixture();
+  expect(passwordConfigurationIssues(e)).toEqual([]);
+  expect(passwordConfigurationIssues({...e,TCC_LOGIN_EMAIL:'not-an-email',TCC_LOGIN_PASSWORD:'',TCC_ACCESS_TOKEN:'',TCC_STATE:undefined})).toEqual(['owner_email_invalid_or_missing','password_empty_or_missing','owner_signing_key_invalid_or_missing','session_storage_missing']);
  });
  it('accepts an administrator-configured password shorter than 16 characters without disabling exact authentication',async()=>{
   const e={...fixture(),TCC_LOGIN_PASSWORD:'test-only'};
