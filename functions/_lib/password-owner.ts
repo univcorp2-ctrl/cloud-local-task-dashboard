@@ -9,7 +9,16 @@ export interface PasswordEnv {
 const SESSION='__Host-tcc_password', ISS='tcc-email-owner', LIFE=30*86400;
 const enc=new TextEncoder();
 const ownerEmail=(e:PasswordEnv)=>(e.TCC_LOGIN_EMAIL||e.GOOGLE_OWNER_EMAIL||'').trim().toLowerCase();
-export function passwordConfigured(e:PasswordEnv){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail(e))&&(e.TCC_LOGIN_PASSWORD?.trim().length||0)>0&&(e.TCC_LOGIN_PASSWORD?.length||0)<=256&&(e.TCC_ACCESS_TOKEN?.trim().length||0)>=24&&Boolean(e.TCC_STATE)}
+export function passwordConfigurationIssues(e:PasswordEnv):string[]{
+ const issues:string[]=[];
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail(e)))issues.push('owner_email_invalid_or_missing');
+ if(!(e.TCC_LOGIN_PASSWORD?.trim().length))issues.push('password_empty_or_missing');
+ if((e.TCC_LOGIN_PASSWORD?.length||0)>256)issues.push('password_exceeds_maximum');
+ if((e.TCC_ACCESS_TOKEN?.trim().length||0)<24)issues.push('owner_signing_key_invalid_or_missing');
+ if(!e.TCC_STATE)issues.push('session_storage_missing');
+ return issues;
+}
+export function passwordConfigured(e:PasswordEnv){return passwordConfigurationIssues(e).length===0}
 const cookie=(value:string,age:number)=>SESSION+'='+value+'; Path=/; Max-Age='+age+'; Secure; HttpOnly; SameSite=Lax';
 export const clearPasswordSession=()=>cookie('',0);
 const getCookie=(r:Request)=> (r.headers.get('Cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(SESSION+'='))?.slice(SESSION.length+1)||'';
@@ -22,7 +31,8 @@ export async function passwordSessionValid(r:Request,e:PasswordEnv){
  try{const v=getCookie(r);if(!v)return false;const p=(await jwtVerify(v,await sessionKey(e),{issuer:ISS,audience:'owner',algorithms:['HS256'],requiredClaims:['exp','iat','sub']})).payload;return p.sub===ownerEmail(e)}catch{return false}
 }
 export async function passwordLogin(r:Request,e:PasswordEnv){
- if(!passwordConfigured(e))return response(503,'password_not_configured');
+ const issues=passwordConfigurationIssues(e);
+ if(issues.length){console.warn('owner-login-config-check:'+issues.join(','));return response(503,'password_not_configured');}
  if(r.headers.get('Origin')!==new URL(r.url).origin)return response(403,'origin_required');
  if(!r.headers.get('Content-Type')?.startsWith('application/json'))return response(415,'json_required');
  const ip=r.headers.get('CF-Connecting-IP')||'unknown';
