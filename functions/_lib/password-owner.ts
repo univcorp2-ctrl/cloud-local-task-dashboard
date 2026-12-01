@@ -9,7 +9,7 @@ export interface PasswordEnv {
 const SESSION='__Host-tcc_password', ISS='tcc-email-owner', LIFE=30*86400;
 const enc=new TextEncoder();
 const ownerEmail=(e:PasswordEnv)=>(e.TCC_LOGIN_EMAIL||e.GOOGLE_OWNER_EMAIL||'').trim().toLowerCase();
-export function passwordConfigured(e:PasswordEnv){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail(e))&&(e.TCC_LOGIN_PASSWORD?.length||0)>=16&&(e.TCC_LOGIN_PASSWORD?.length||0)<=256&&(e.TCC_ACCESS_TOKEN?.trim().length||0)>=24&&Boolean(e.TCC_STATE)}
+export function passwordConfigured(e:PasswordEnv){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail(e))&&(e.TCC_LOGIN_PASSWORD?.trim().length||0)>0&&(e.TCC_LOGIN_PASSWORD?.length||0)<=256&&(e.TCC_ACCESS_TOKEN?.trim().length||0)>=24&&Boolean(e.TCC_STATE)}
 const cookie=(value:string,age:number)=>SESSION+'='+value+'; Path=/; Max-Age='+age+'; Secure; HttpOnly; SameSite=Lax';
 export const clearPasswordSession=()=>cookie('',0);
 const getCookie=(r:Request)=> (r.headers.get('Cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(SESSION+'='))?.slice(SESSION.length+1)||'';
