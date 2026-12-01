@@ -149,7 +149,12 @@ function paintExtra(){
   card.classList.toggle('excluded-card',exReady&&y);
   let b=card.querySelector('[data-exclude]');if(!b){b=document.createElement('button');b.type='button';b.className='excludeb';b.dataset.exclude=k;f.insertAdjacentElement('afterend',b)}
   b.disabled=!exReady;b.textContent='⊘ 一時除外';b.title='削除せず後で復活できます';
-  for(const [kind,label] of [['sale','販売状況'],['mail','メール・連絡履歴']]){
+  if(!card.querySelector('[data-detail-check]')){
+    const b=document.createElement('button');b.type='button';b.className='primary';b.dataset.detailCheck='1';b.textContent='詳細確認・AI実行';
+    const status=document.createElement('p');status.className='sub';status.dataset.detailCheckStatus='1';status.setAttribute('role','status');
+    const bar=card.querySelector('.property-top-actions');if(bar){bar.append(b);bar.insertAdjacentElement('afterend',status)}
+   }
+   for(const [kind,label] of [['sale','販売状況'],['mail','メール・連絡履歴']]){
    if(card.querySelector('[data-evidence="'+kind+'"]'))continue;
    const button=document.createElement('button');button.type='button';button.className='evidence-button';button.dataset.evidence=kind;button.textContent=label+' ▾';button.setAttribute('aria-expanded','false');
    const box=document.createElement('div');box.dataset.evidenceBody=kind;box.className='evidence-body';box.hidden=true;
@@ -185,7 +190,16 @@ async function openEvidence(b){
  for(const x of rows){appendLine('記録',[x.at||'日時未確認',x.channel,x.direction,x.result,x.counterpart,x.evidence].filter(Boolean).join(' ｜ '));if(x.nextFollow)appendLine('記録上の次回予定',x.nextFollow);if(x.directLink)appendLink(x.directLink,x.directKind==='gmail'?'Gmailの該当メールを直接開く':x.directKind==='media'?'媒体の該当メッセージを開く':'メール・媒体の原証を開く');else if(kind==='mail')appendLine('原証リンク','未取得・検索ページで代用しない');if(x.link)appendLink(x.link,'台帳記録を開く')}
  }catch{box.textContent='履歴の取得失敗・調査未完。次回巡回で接続と台帳を確認する対象です。再送は照合完了まで保留。'}finally{b.disabled=false}
 }
-document.addEventListener('click',event=>{const b=event.target.closest?.('[data-exclude],[data-restore],[data-evidence]');if(!b||b.disabled)return;if(b.hasAttribute('data-evidence'))void openEvidence(b);else void changeExclusion(b,b.hasAttribute('data-restore'))});
+async function requestDetailCheck(b){
+  const card=b.closest('section'),f=card?.querySelector('[data-fav]'),status=card?.querySelector('[data-detail-check-status]');if(!f||!status)return;
+  b.disabled=true;status.textContent='AI調査の受付を確認中…';
+  try{const r=await fetch('/api/property-detail-check',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:f.dataset.fav,id:f.dataset.sourceId||f.dataset.legacyFav||f.dataset.fav,source:f.dataset.source||'archive'})});
+   const d=await r.json();if(!r.ok)throw Error(d.error||'request_failed');
+   status.textContent='受付済み（実行完了ではありません）｜'+d.requestId+' ｜ '+d.status;
+  }catch(e){status.textContent='受付未確認：'+String(e.message||e)+'。送信済みとは扱いません。'}finally{b.disabled=false}
+ }
+ document.addEventListener('click',event=>{const b=event.target.closest?.('[data-detail-check]');if(b&&!b.disabled)void requestDetailCheck(b)});
+ document.addEventListener('click',event=>{const b=event.target.closest?.('[data-exclude],[data-restore],[data-evidence]');if(!b||b.disabled)return;if(b.hasAttribute('data-evidence'))void openEvidence(b);else void changeExclusion(b,b.hasAttribute('data-restore'))});
 exToggle.addEventListener('click',()=>{exOnly=!exOnly;only=false;generation++;favoriteSignature='';paint();if(exOnly){if(!exReady)void syncExclusions();exResults.scrollIntoView?.({block:'start'})}else maybeMore()});
 function paint(){for(const b of buttons()){const y=state(b);b.setAttribute('aria-pressed',String(y));b.textContent=y?'★':'☆'}document.getElementById('fav-count').textContent=String(ready?selected().length:Object.values(fav).filter(Boolean).length);toggle.setAttribute('aria-pressed',String(only));toggle.textContent=only?'すべての物件に戻る':'★ お気に入りをすべて表示';results.hidden=only;sentinel.hidden=only;favoriteResults.hidden=!only;paintExtra()}
 function accept(row){if(!row)return;server[row.favorite_key]=row;fav[row.favorite_key]=!!row.selected;for(const b of buttons())if(b.dataset.fav===row.favorite_key&&b.dataset.legacyFav)fav[b.dataset.legacyFav]=!!row.selected;localSave()}
