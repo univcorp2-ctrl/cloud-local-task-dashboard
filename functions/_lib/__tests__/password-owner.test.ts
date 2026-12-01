@@ -15,6 +15,18 @@ describe('email/password owner login',()=>{
   expect((await passwordLogin(request(e.GOOGLE_OWNER_EMAIL,'wrong'),e)).status).toBe(403);
   expect(await propertyLoginPage(false).text()).toContain('初回パスワード設定');
  });
+ it('accepts an administrator-configured password shorter than 16 characters without disabling exact authentication',async()=>{
+  const e={...fixture(),TCC_LOGIN_PASSWORD:'test-only'};
+  expect(passwordConfigured(e)).toBe(true);
+  expect(passwordConfigured({...e,TCC_LOGIN_PASSWORD:''})).toBe(false);
+  expect(passwordConfigured({...e,TCC_LOGIN_PASSWORD:'   '})).toBe(false);
+  expect((await passwordLogin(request(e.GOOGLE_OWNER_EMAIL,'wrong'),e)).status).toBe(403);
+  expect((await passwordLogin(request('other@example.com',e.TCC_LOGIN_PASSWORD),e)).status).toBe(403);
+  const r=await passwordLogin(request(e.GOOGLE_OWNER_EMAIL,e.TCC_LOGIN_PASSWORD),e);
+  expect(r.status).toBe(200);
+  expect(await authorize(new Request(origin+'/api/private-kanashin',{headers:{Cookie:r.headers.get('Set-Cookie')!.split(';')[0]}}),e)).toEqual({ok:true,actor:'owner',via:'password'});
+  expect(await authorize(new Request(origin+'/api/private-kanashin'),e)).toMatchObject({ok:false,status:401});
+ });
  it('signed persistent cookie authorizes owner only, never exposes password or owner token, revoked on rotation',async()=>{
   const e=fixture();const r=await passwordLogin(request(e.GOOGLE_OWNER_EMAIL,e.TCC_LOGIN_PASSWORD),e);expect(r.status).toBe(200);
   const c=r.headers.get('Set-Cookie')!;expect(c).toContain('Max-Age=2592000');expect(c).toContain('HttpOnly');expect(c).toContain('Secure');expect(c).toContain('SameSite=Lax');expect(c).not.toContain(e.TCC_ACCESS_TOKEN);expect(c).not.toContain(e.TCC_LOGIN_PASSWORD);
