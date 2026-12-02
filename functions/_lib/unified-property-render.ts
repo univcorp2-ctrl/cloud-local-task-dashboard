@@ -152,6 +152,10 @@ function archiveTitle(c:ReturnType<typeof cards>[number]){
  return propertyTitle({name:c.name,station,built_text:built,structure,land_m2:land?.replace(/,/g,''),price_text:price});
 }
 
+function liveMarketPanel(){
+ return '<details class="market-panel" data-live-market><summary>売出事例・成約事例（自動取得）</summary><div data-market-output aria-live="polite">開くと統一DBから取得します。</div><button type="button" data-market-reload>最新事例を再取得</button></details>';
+}
+
 function card(r:D,i:number){
  const raw=json(r.raw_json),fmt=obj(raw.fmt),loan=obj(fmt.loan2),age=obj(fmt.age),exit=obj(fmt.exit),fin=obj(fmt.fin),valuation=obj(raw.valuation);
  const legacyId=String(r.source)+':'+String(r.id),id=String(r.canonical_id??legacyId),favSource=r.source==='ranking'&&!r.matched_source_id?'ranking':'property',favId=String(r.matched_source_id??r.id),name=r.name||'名称調査中';
@@ -160,12 +164,12 @@ function card(r:D,i:number){
  const bank=r.bank??loan['②打診すべき銀行']??raw.loan;
  const state=r.source==='ranking'?'既存AI評価・原証再確認':'精査前・HOLD';
  const newLabel=r.first_seen?'初回取込 '+e(r.first_seen):'';
- return '<section class="card" data-key="'+e(id)+'"><h2>'+e(propertyTitle(r))+'</h2>'+topActions(r.source_url??firstLink,r.drive_url??raw.drive_url??obj(raw.notion)['Driveフォルダ'],r.notion_page,r.verified_contact_url)+scorePanel(r.score,r.rank,r.preliminary_json?json(r.preliminary_json):raw)+'<div class="ch"><button class="favb" data-fav="'+e(id)+'" data-legacy-fav="'+e(legacyId)+'" data-source-id="'+e(favId)+'" data-source="'+e(favSource)+'" aria-pressed="false" title="お気に入り">☆</button><span class="no2">'+i+'</span><span class="tier">'+e(state)+'</span><span class="tier">'+(r.rank?'既存ランク '+val(r.rank):'ランク未登録')+'</span><span class="hzb">'+val(r.hazard)+'</span></div><p class="sub">'+val(r.address)+'｜'+val(r.station)+(r.walk_min!=null?' 徒歩 '+num(r.walk_min,'分'):'')+'｜'+val(r.structure)+' '+(r.built_text?val(r.built_text):num(r.built_year,'年築'))+'</p><p class="sub">出典：'+e(source)+'　'+newLabel+'　最終記録 '+val(r.last_seen)+'</p><div class="kpis">'+metric('価格',r.price_text?val(r.price_text):num(r.price_man,'万円'))+metric('表面利回り',r.yield_text?val(r.yield_text):num(r.gross_yield,'%'))+metric('満室年家賃',num(r.rent_year_man,'万円'))+'</div>'+detail('判定・販売',r.ai_status??r.sale)+detail('融資候補（承認なし）',bank)+detail('注意事項',r.top_risk??raw.topRisk)+detail('名寄せ',r.identity_state==='exact_ad'?'広告固有ID一致・'+String(r.ad_rows??1)+'原行':r.identity_state==='linked'?'ランキングと元データ照合済':r.identity_state==='confirmed_target'?'Notion確認済正本':r.identity_state==='conflict_hold'?'矛盾あり・統合保留':r.identity_state==='unresolved'||r.identity_state==='unresolved_source'?'物理同一性は未確定・独立保存':r.identity_state)+'<details><summary>① 物件詳細・総事業費・指値</summary>'+detail('種別',r.genre)+detail('採点出典',r.source==='ranking'?'既存AI公開採点世代':r.preliminary_json?'共通採点式の暫定（原証不足）':r.score!=null?'既存Notion同期点数':'未採点・原証確認待ち')+detail('残耐用年数',age['表示'])+detail('土地面積',r.land_m2??raw.land)+detail('建物面積',r.building_m2??raw.building)+detail('戸数',r.units)+detail('総事業費・必要指値',obj(raw.nego).note)+'</details><details><summary>② 銀行別融資・返済余力</summary>'+detail('想定融資',raw.loan??bank)+detail('融資選定根拠',loan['選定の視点'])+detail('返済余力・年間CF',raw.cf??fin['手残り（元金返済後・税引前）'])+detail('かながわ信金固有式','保存分析タブ参照。新規物件の個別条件は調査中。')+'</details>'+marketPanel(raw,exit,valuation)+'<details><summary>④ リスク・資料・次の一手</summary>'+detail('再建築',r.rebuild_ok)+detail('ハザード',r.hazard)+detail('資料段階',r.pipeline)+detail('未確認',Array.isArray(fmt.missing)?fmt.missing.join('／'):null)+detail('次の一手',r.next_action)+'</details></section>';
+ return '<section class="card" data-key="'+e(id)+'"><h2>'+e(propertyTitle(r))+'</h2>'+topActions(r.source_url??firstLink,r.drive_url??raw.drive_url??obj(raw.notion)['Driveフォルダ'],r.notion_page,r.verified_contact_url)+liveMarketPanel()+scorePanel(r.score,r.rank,r.preliminary_json?json(r.preliminary_json):raw)+'<div class="ch"><button class="favb" data-fav="'+e(id)+'" data-legacy-fav="'+e(legacyId)+'" data-source-id="'+e(favId)+'" data-source="'+e(favSource)+'" aria-pressed="false" title="お気に入り">☆</button><span class="no2">'+i+'</span><span class="tier">'+e(state)+'</span><span class="tier">'+(r.rank?'既存ランク '+val(r.rank):'ランク未登録')+'</span><span class="hzb">'+val(r.hazard)+'</span></div><p class="sub">'+val(r.address)+'｜'+val(r.station)+(r.walk_min!=null?' 徒歩 '+num(r.walk_min,'分'):'')+'｜'+val(r.structure)+' '+(r.built_text?val(r.built_text):num(r.built_year,'年築'))+'</p><p class="sub">出典：'+e(source)+'　'+newLabel+'　最終記録 '+val(r.last_seen)+'</p><div class="kpis">'+metric('価格',r.price_text?val(r.price_text):num(r.price_man,'万円'))+metric('表面利回り',r.yield_text?val(r.yield_text):num(r.gross_yield,'%'))+metric('満室年家賃',num(r.rent_year_man,'万円'))+'</div>'+detail('判定・販売',r.ai_status??r.sale)+detail('融資候補（承認なし）',bank)+detail('注意事項',r.top_risk??raw.topRisk)+detail('名寄せ',r.identity_state==='exact_ad'?'広告固有ID一致・'+String(r.ad_rows??1)+'原行':r.identity_state==='linked'?'ランキングと元データ照合済':r.identity_state==='confirmed_target'?'Notion確認済正本':r.identity_state==='conflict_hold'?'矛盾あり・統合保留':r.identity_state==='unresolved'||r.identity_state==='unresolved_source'?'物理同一性は未確定・独立保存':r.identity_state)+'<details><summary>① 物件詳細・総事業費・指値</summary>'+detail('種別',r.genre)+detail('採点出典',r.source==='ranking'?'既存AI公開採点世代':r.preliminary_json?'共通採点式の暫定（原証不足）':r.score!=null?'既存Notion同期点数':'未採点・原証確認待ち')+detail('残耐用年数',age['表示'])+detail('土地面積',r.land_m2??raw.land)+detail('建物面積',r.building_m2??raw.building)+detail('戸数',r.units)+detail('総事業費・必要指値',obj(raw.nego).note)+'</details><details><summary>② 銀行別融資・返済余力</summary>'+detail('想定融資',raw.loan??bank)+detail('融資選定根拠',loan['選定の視点'])+detail('返済余力・年間CF',raw.cf??fin['手残り（元金返済後・税引前）'])+detail('かながわ信金固有式','保存分析タブ参照。新規物件の個別条件は調査中。')+'</details>'+marketPanel(raw,exit,valuation)+'<details><summary>④ リスク・資料・次の一手</summary>'+detail('再建築',r.rebuild_ok)+detail('ハザード',r.hazard)+detail('資料段階',r.pipeline)+detail('未確認',Array.isArray(fmt.missing)?fmt.missing.join('／'):null)+detail('次の一手',r.next_action)+'</details></section>';
 }
 export function archiveRows(html:string,f:Search,archiveId?:string,baseHtml=html){
  const selected=cards(html).filter(c=>archiveId?c.id===archiveId:matchesArea(f.area,areaOf(c.name))&&(!f.q||c.name.includes(f.q))&&matchesGenre(f.genre,c.name,c.name)&&matchesStructure(f.structure,c.lead));
  const set=new Set(selected.map(c=>c.id));const byId=new Map(selected.map(c=>[c.id,c]));
- const sections=[...html.matchAll(/<section\b([^>]*\bdata-key="([^"]+)"[^>]*)>([\s\S]*?)<\/section>/g)].filter(m=>set.has(m[2])).map(m=>{const c=byId.get(m[2])!;const originalTitle=m[3].match(/<h2\b[^>]*>[\s\S]*?<\/h2>/)?.[0];const title='<h2>'+e(archiveTitle(c))+'</h2>';const actions=archiveTopActions(m[0])+scorePanel(null,c.tier,{},true);return originalTitle?m[0].replace(originalTitle,'').replace(/^<section\b[^>]*>/,tag=>tag+title+actions):m[0].replace(/^<section\b[^>]*>/,tag=>tag+title+actions)});
+ const sections=[...html.matchAll(/<section\b([^>]*\bdata-key="([^"]+)"[^>]*)>([\s\S]*?)<\/section>/g)].filter(m=>set.has(m[2])).map(m=>{const c=byId.get(m[2])!;const originalTitle=m[3].match(/<h2\b[^>]*>[\s\S]*?<\/h2>/)?.[0];const title='<h2>'+e(archiveTitle(c))+'</h2>';const actions=archiveTopActions(m[0])+liveMarketPanel()+scorePanel(null,c.tier,{},true);return originalTitle?m[0].replace(originalTitle,'').replace(/^<section\b[^>]*>/,tag=>tag+title+actions):m[0].replace(/^<section\b[^>]*>/,tag=>tag+title+actions)});
  const signatureInputs=Object.fromEntries([...baseHtml.matchAll(/<section\b([^>]*\bdata-key="([^"]+)"[^>]*)>([\s\S]*?)<\/section>/g)].map(m=>[m[2],m[0]]));
  return {total:sections.length,body:sections.slice((f.page-1)*25,f.page*25).join(''),signatureInputs};
 }
@@ -215,6 +219,41 @@ const key='unified-property-favorites-v1',endpoint='/api/property-favorites',res
 const exEndpoint='/api/property-exclusions',exToggle=document.getElementById('excluded-only'),exResults=document.getElementById('excluded-results'),exStatus=document.getElementById('excluded-sync');
 const pages=Number(results.dataset.pages),total=Number(results.dataset.total),details=results.dataset.details;
 try{fav=JSON.parse(localStorage.getItem(key)||'{}')||{};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k!==key&&/kanashin.*fav/i.test(k)){const o=JSON.parse(localStorage.getItem(k)||'{}');for(const [id,v] of Object.entries(o))if(v&&!(id in fav))fav[id]=true}}}catch{}
+
+async function loadMarket(panel,force=false){
+ if(!panel||panel.dataset.loading==='1'||(!force&&panel.dataset.loaded==='1'))return;
+ const card=panel.closest('section'),ref=card?.querySelector('[data-fav]'),out=panel.querySelector('[data-market-output]');
+ if(!ref||!out)return;
+ panel.dataset.loading='1';out.textContent='売出・成約DBを照合中…';
+ const fmt=(v,u='')=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('ja-JP')+u:'未確認';
+ const append=(parent,tag,value)=>{const n=document.createElement(tag);n.textContent=value;parent.append(n);return n};
+ try{
+ const response=await fetch('/api/property-market-comps?'+new URLSearchParams({id:ref.dataset.sourceId||ref.dataset.legacyFav||ref.dataset.fav,source:ref.dataset.source||'archive'}),{credentials:'same-origin',cache:'no-store'});
+ if(!response.ok)throw Error('query');
+ const d=await response.json();out.replaceChildren();append(out,'p',d.note||'');
+ if(d.status!=='ok'){panel.dataset.loaded='1';return}
+ for(const [label,rows] of [['売出事例（登録情報）',d.listing],['成約事例（REINS）'+(d.sold_broad?'・その他分類／用途混在':''),d.sold]]){
+  append(out,'h3',label+' '+rows.length+'件');
+  if(!rows.length){append(out,'p','一致する事例なし。別種別や他地域で補いません。');continue}
+  const dates=rows.map(r=>r.event_date).filter(Boolean).sort();
+  if(dates.length){append(out,'p','表示事例の日付：'+dates[0]+' ～ '+dates[dates.length-1]+(label.startsWith('成約')?'（成約日。最新市場を保証しません）':'（DB観測日）'));if(label.startsWith('成約')&&Date.now()-Date.parse(dates[dates.length-1])>90*86400000)append(out,'p','注意：表示成約事例の最新日が90日超前です。追加調査が必要です。');}
+  const wrap=document.createElement('div');wrap.className='market-scroll';wrap.tabIndex=0;out.append(wrap);
+  const table=document.createElement('table');table.className='market-table';wrap.append(table);
+  const head=table.createTHead().insertRow();for(const h of ['所在地・種別','価格','土地／建物','坪単価・分母','築年・構造','駅徒歩','利回り','日付・原証'])append(head,'th',h);
+  const body=table.createTBody();
+  for(const r of rows){const tr=body.insertRow();const v=[(r.name||[r.city,r.town].filter(Boolean).join(' '))+' ｜ '+(r.genre||''),fmt(r.price_man,'万円'),fmt(r.land_m2,'㎡')+' ／ '+fmt(r.building_m2,'㎡'),fmt(r.unit_man_tsubo,'万円/坪')+'（'+r.unit_basis+'）',fmt(r.built_year,'年築')+' '+(r.structure||'構造未確認'),(r.station||'駅未確認')+' '+(r.walk_min==null?'徒歩未確認':fmt(r.walk_min,'分（DB記録）')),fmt(r.gross_yield,'%')];for(const x of v)append(tr,'td',x);
+   const td=append(tr,'td',(r.event_date||'日付未確認')+' ｜ '+(r.source||'出典未確認'));append(td,'small',r.id||'');
+   if(r.source_url){try{const u=new URL(r.source_url);if(u.protocol==='https:'&&!u.username&&!u.password){const a=append(td,'a','原証を開く');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';}}catch{}}
+   else append(td,'small','原証URLなし');
+  }
+ }
+ panel.dataset.loaded='1';
+ }catch{out.textContent='事例取得に失敗しました。再取得ボタンで再試行できます。';delete panel.dataset.loaded}finally{delete panel.dataset.loading}
+}
+document.addEventListener('toggle',event=>{const p=event.target;if(p.matches?.('[data-live-market]')&&p.open)void loadMarket(p)},true);
+document.addEventListener('click',event=>{const b=event.target.closest?.('[data-market-reload]');if(b)void loadMarket(b.closest('[data-live-market]'),true)});
+if(new URLSearchParams(location.search).has('detailId'))for(const p of document.querySelectorAll('[data-live-market]')){p.open=true;void loadMarket(p)}
+
 const buttons=()=>[...document.querySelectorAll('[data-fav]')];
 const bar=document.querySelector('.favbar'),scrollRoot=document.scrollingElement||document.documentElement;
 const scrollY=()=>Math.max(0,Math.min(window.scrollY,Math.max(0,scrollRoot.scrollHeight-window.innerHeight)));
