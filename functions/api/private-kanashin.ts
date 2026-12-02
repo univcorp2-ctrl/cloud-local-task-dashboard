@@ -10,7 +10,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
  const auth = await authorize(request, env);
  if (!auth.ok) {
    const u=new URL(request.url);
-   if((auth.status===401||auth.status===403)&&!request.headers.has('Authorization')&&!request.headers.has('X-TCC-Token')&&!request.headers.has('Cf-Access-Jwt-Assertion')&&request.headers.get('Accept')?.includes('text/html')&&!u.searchParams.has('fragment')){const response=propertyLoginPage(passwordConfigured(env));response.headers.set('X-Property-UI-Version','direct-human-evidence-20261201-v1');return response;}
+   if((auth.status===401||auth.status===403)&&!request.headers.has('Authorization')&&!request.headers.has('X-TCC-Token')&&!request.headers.has('Cf-Access-Jwt-Assertion')&&request.headers.get('Accept')?.includes('text/html')&&!u.searchParams.has('fragment')){const response=propertyLoginPage(passwordConfigured(env));response.headers.set('X-Property-UI-Version','property-title-area-20261202-v1');return response;}
    return jsonResponse({ error: auth.error }, auth.status);
  }
  if (auth.actor !== 'owner') return jsonResponse({ error: 'owner_token_required' }, 403);
@@ -33,7 +33,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
        const row=propertyDetailRow(r,detailSource);
        body=renderPropertyCards(filters,await attachVerifiedContacts(env.HIRO_DATA,row?[row]:[]));
      }else body=renderPropertyCards(filters,await attachVerifiedContacts(env.HIRO_DATA,await liveSearchPage(env.HIRO_DATA,filters)));
-     return new Response(body,{headers:{'X-Property-UI-Version':'direct-human-evidence-20261201-v1','Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'}});
+     return new Response(body,{headers:{'X-Property-UI-Version':'property-title-area-20261202-v1','Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'}});
    }
    const cachedStats=async()=>{const key='private:property-source-stats:v1';try{const cached=await env.TCC_STATE?.get(key);if(cached){const d=JSON.parse(cached);if(Date.now()-d.at<60000&&Array.isArray(d.rows))return d.rows;}}catch{/* optional aggregate cache */}
      const rows=await sourceStats(env.HIRO_DATA!);try{await env.TCC_STATE?.put(key,JSON.stringify({at:Date.now(),rows}),{expirationTtl:120})}catch{/* cache is not required */}return rows};
@@ -51,7 +51,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
    }else {const data=await liveSearch(env.HIRO_DATA,filters);html=renderUnified(filters,{...data,rows:await attachVerifiedContacts(env.HIRO_DATA,data.rows)},stats,undefined,ui);}
  }catch{return jsonResponse({error:'master_query_failed'},503)}
  return new Response(html,{headers:{
- 'X-Property-UI-Version':'direct-human-evidence-20261201-v1','Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive',
+ 'X-Property-UI-Version':'property-title-area-20261202-v1','Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive',
  'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
  }});
 };

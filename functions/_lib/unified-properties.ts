@@ -1,4 +1,4 @@
-import {PREFS,parseFilters,type Filters} from './property-filters';
+import {PREFS,OTHER_KANTO,parseFilters,type Filters} from './property-filters';
 const bankAliases:Record<string,string[]>={kanashin:['かながわ信金','かながわ信用金庫','神奈川信金','神奈川信用金庫','神奈川の信金'],kanashin_db:['かながわ信金','かながわ信用金庫','神奈川信金','神奈川信用金庫','神奈川の信金'],shizuoka:['静岡銀行'],jfc:['日本政策金融公庫'],resona:['りそな銀行'],yokohama:['横浜銀行'],chiba:['千葉銀行'],shichijushichi:['七十七銀行'],kobe:['神戸信用金庫','神戸信金'],asuka:['あすか信用組合','あすか信組','飛鳥信用組合'],kiraboshi:['きらぼし銀行'],gunma:['群馬銀行'],tochigi:['栃木銀行'],ashikaga:['足利銀行']};
 const modes=['ranked','new','inventory','review','archive'] as const;
 export type Mode=typeof modes[number];
@@ -57,6 +57,7 @@ export function liveSql(f:Search){
   const rankScore="COALESCE("+safeScore('r.total_score')+","+rankPrelim('r','total_score')+")";
   let w="list='reco'"+scoreWhere(f,'effective_score');
   if(f.area==='unknown')w+=" AND (address IS NULL OR trim(address)='')";
+  else if(f.area==='other-kanto'){w+=' AND ('+OTHER_KANTO.map(()=> 'address LIKE ?').join(' OR ')+')';args.push(...OTHER_KANTO.map(x=>x+'%'))}
   else if(f.area!=='all'){w+=' AND address LIKE ?';args.push(f.area+'%')}
   if(f.q){w+=" AND instr(COALESCE(name,'')||' '||COALESCE(address,''),?)>0";args.push(f.q)}
   w+=genreWhere(f.genre,"COALESCE(NULLIF(kind,''),genre,'')",args);w+=structureWhere(f.structure,args);
@@ -75,6 +76,7 @@ export function liveSql(f:Search){
  if(f.rebuild==='yes')w+=" AND lower(trim(COALESCE(rebuild_ok,''))) IN ('可','再建築可','yes','true','1')";
  if(f.mode==='review')w+=" AND source='notion' AND COALESCE("+stage+",'') NOT IN ("+deny+") AND COALESCE("+status+",'') NOT IN ("+deny+") AND COALESCE("+sale+",'') NOT IN ("+deny+") AND COALESCE("+path('次の一手')+",'') NOT LIKE '%重複統合済%' AND COALESCE(rebuild_ok,'') NOT IN ('不可','再建築不可','false','0') AND COALESCE(hazard,'') NOT IN ('赤','レッド','レッドゾーン')";
  if(f.area==='unknown')w+=" AND (pref IS NULL OR trim(pref)='')";
+ else if(f.area==='other-kanto'){w+=' AND pref IN (?,?,?,?)';args.push(...OTHER_KANTO)}
  else if(f.area!=='all'){w+=' AND pref=?';args.push(f.area)}
  if(f.source!=='all'){w+=' AND source=?';args.push(f.source)}
  if(f.q){w+=" AND instr(COALESCE(name,'')||' '||COALESCE(address,''),?)>0";args.push(f.q)}

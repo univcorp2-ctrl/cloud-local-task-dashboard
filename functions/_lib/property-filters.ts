@@ -11,23 +11,25 @@ const BANKS:Record<string,{label:string;aliases:string[]}>={
  asuka:{label:'あすか信用組合',aliases:['あすか信用組合','あすか信組','飛鳥信用組合']},kiraboshi:{label:'きらぼし銀行',aliases:['きらぼし銀行']},
  gunma:{label:'群馬銀行',aliases:['群馬銀行']},tochigi:{label:'栃木銀行',aliases:['栃木銀行']},ashikaga:{label:'足利銀行',aliases:['足利銀行']}
 };
-export function parseFilters(url:string){const q=new URL(url).searchParams;const bank=q.get('bank')??'kanashin',area=q.get('area')??'all';const pg=Number(q.get('page')??1);return {bank:Object.prototype.hasOwnProperty.call(BANKS,bank)?bank:'kanashin',area:area==='unknown'||(PREFS as readonly string[]).includes(area)?area:'all',page:Number.isSafeInteger(pg)?Math.min(10000,Math.max(1,pg)):1}}
+export const OTHER_KANTO=['埼玉県','茨城県','栃木県','群馬県'] as const;
+export function matchesArea(area:string,pref:string){return area==='all'||(area==='other-kanto'?(OTHER_KANTO as readonly string[]).includes(pref):area===pref)}
+export function parseFilters(url:string){const q=new URL(url).searchParams;const bank=q.get('bank')??'kanashin',area=q.get('area')??'all';const pg=Number(q.get('page')??1);return {bank:Object.prototype.hasOwnProperty.call(BANKS,bank)?bank:'kanashin',area:area==='other-kanto'||area==='unknown'||(PREFS as readonly string[]).includes(area)?area:'all',page:Number.isSafeInteger(pg)?Math.min(10000,Math.max(1,pg)):1}}
 export type Filters=ReturnType<typeof parseFilters>;
 const kanagawa=/^(?:横浜|川崎|横須賀|相模原|鎌倉|藤沢|平塚|小田原|茅ヶ崎|逗子|三浦|秦野|厚木|大和|伊勢原|海老名|座間|南足柄|綾瀬)市/;
 const tokyo=/^(?:町田|八王子|立川|武蔵野|三鷹|青梅|府中|昭島|調布|小金井|小平|日野|東村山|国分寺|国立|福生|狛江|東大和|清瀬|東久留米|武蔵村山|多摩|稲城|羽村|あきる野|西東京)市|^(?:千代田|中央|港|新宿|文京|台東|墨田|江東|品川|目黒|大田|世田谷|渋谷|中野|杉並|豊島|北|荒川|板橋|練馬|足立|葛飾|江戸川)区/;
 export function areaOf(name:string){return PREFS.find(p=>name.startsWith(p))??(kanagawa.test(name)?'神奈川県':tokyo.test(name)?'東京都':'unknown')}
-const label=(x:string)=>x==='unknown'?'所在地未確認':x==='all'?'全エリア':x;
+const label=(x:string)=>x==='unknown'?'所在地未確認':x==='all'?'全エリア':x==='other-kanto'?'その他関東':x;
 const query=(f:Filters,page=1,mode='')=>'?'+new URLSearchParams({bank:f.bank,area:f.area,page:String(page),...(mode?{mode}:{})}).toString();
 const styles='<style id="property-filters">.pf{background:#fff;border:1px solid #cad6d3;border-radius:10px;padding:12px;margin:12px 0}.pf-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pf label{display:block;font-size:13px;font-weight:bold}.pf select,.pf button{width:100%;font:inherit;min-height:44px;border:1px solid #aab9b5;border-radius:6px;background:#fff;color:#172924;padding:6px}.pf button{background:#0f5c56;color:#fff;border:0;font-weight:bold;margin-top:10px}.pf-quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.pf-quick a,.pf-page a{display:inline-block;padding:8px 10px;border:1px solid #aab9b5;border-radius:6px;text-decoration:none;color:#164c48}.pf-quick a[aria-current=true]{background:#0f5c56;color:#fff}.pf small{display:block;color:#465650;margin-top:8px}.pf-page{display:flex;gap:10px;align-items:center;justify-content:center;margin:14px 0}.pf-meta{font-size:14px;color:#465650}.pf-card{overflow-wrap:anywhere}.pf-card h2{font-size:17px}.pf-card .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:480px){.pf-grid{grid-template-columns:1fr}.pf select{font-size:16px}}</style>';
 export function filterPanel(f:Filters,counts?:Record<string,number>){
  const options=Object.entries(BANKS).map(([v,b])=>'<option value="'+esc(v)+'"'+(v===f.bank?' selected':'')+'>'+esc(b.label)+'</option>').join('');
- const areas=['all',...PREFS,'unknown'].map(v=>'<option value="'+esc(v)+'"'+(v===f.area?' selected':'')+'>'+esc(label(v))+(counts&&v!=='all'?' ('+(counts[v]??0)+')':'')+'</option>').join('');
+ const areas=['all','other-kanto',...PREFS,'unknown'].map(v=>'<option value="'+esc(v)+'"'+(v===f.area?' selected':'')+'>'+esc(label(v))+(counts&&v!=='all'?' ('+(counts[v]??0)+')':'')+'</option>').join('');
  const quick=['all','東京都','神奈川県','埼玉県','千葉県','群馬県','栃木県','茨城県','宮城県','静岡県'].map(v=>'<a href="'+esc(query({...f,area:v}))+'" aria-current="'+(v===f.area)+'">'+esc(label(v))+'</a>').join('');
  return '<div class="pf" id="property-filter"><strong>銀行・エリアで絞り込み</strong><form method="get" action="/api/private-kanashin"><div class="pf-grid"><label for="pf-bank">銀行・対象DB<select id="pf-bank" name="bank">'+options+'</select></label><label for="pf-area">所在地<select id="pf-area" name="area">'+areas+'</select></label></div><button type="submit">絞り込む</button></form><div class="pf-quick">'+quick+'</div><small>銀行は記録された候補名で抽出。融資承認・営業エリアの確約ではありません。所在地は独立して指定できます。</small></div>';
 }
 export function filterKanashin(html:string,f:Filters){
  const all=cards(html);const counts:Record<string,number>={};for(const c of all){const a=areaOf(c.name);counts[a]=(counts[a]??0)+1}
- const selected=all.filter(c=>f.area==='all'||areaOf(c.name)===f.area);const ids=new Set(selected.map(c=>c.id));
+ const selected=all.filter(c=>matchesArea(f.area,areaOf(c.name)));const ids=new Set(selected.map(c=>c.id));
  if(f.area!=='all'){
    html=html.replace(/<section\b([^>]*\bdata-key="([^"]+)"[^>]*)>([\s\S]*?)<\/section>/g,(s,_a,id)=>ids.has(id)?s:'');
    html=html.replace(/<section class="card"><h2>[\s\S]*?新規候補・未照合・ランキング対象外[\s\S]*?<\/section>/g,'');
@@ -40,7 +42,8 @@ const path=(key:string)=>"json_extract(raw_json,'$.notion.\""+key+"\"')";
 const BANK=path('融資候補銀行'), SCORE=path('総合点'), SALE=path('販売確認'), RANK=path('総合ランク'), PIPE=path('パイプライン段階');
 export function masterWhere(f:Filters){const conditions=["source='notion'","status='active'","json_valid(raw_json)","COALESCE("+SALE+",'') NOT IN ('掲載終了','販売終了','成約済','売却済')"],args:unknown[]=[];
  if(f.area==='unknown')conditions.push("(pref IS NULL OR trim(pref)='')");
- else if(f.area!=='all'){conditions.push('pref=?');args.push(f.area)}
+ else if(f.area==='other-kanto'){conditions.push('pref IN (?,?,?,?)');args.push(...OTHER_KANTO)}
+  else if(f.area!=='all'){conditions.push('pref=?');args.push(f.area)}
  const bank=BANKS[f.bank];if(bank.aliases.length){conditions.push('('+bank.aliases.map(()=>'instr(COALESCE('+BANK+",''),?)>0").join(' OR ')+')');args.push(...bank.aliases)}
  return {where:conditions.join(' AND '),args};
 }

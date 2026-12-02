@@ -10,6 +10,8 @@ describe('property favorite scroll toolbar',()=>{
   document.body.innerHTML=parsed.body.innerHTML;
   const bar=document.querySelector('.favbar')!;
   const toggle=document.getElementById('fav-only')!;
+  const area=bar.querySelector('.area-quick')!;
+  expect(area.querySelectorAll('a')).toHaveLength(5);
   const root=document.scrollingElement||document.documentElement;
   Object.defineProperty(root,'scrollHeight',{configurable:true,value:2000});
   Object.defineProperty(window,'innerHeight',{configurable:true,value:500});
@@ -23,7 +25,7 @@ describe('property favorite scroll toolbar',()=>{
   move(5);expect(hidden()).toBe(false);
   move(30);expect(hidden()).toBe(true);
   move(28);expect(hidden()).toBe(true);
-  move(20);expect(hidden()).toBe(false);
+  move(20);expect(hidden()).toBe(false);expect(area.closest('.favbar-hidden')).toBeNull();
   move(100);expect(hidden()).toBe(true);
   move(1500);move(1540);move(1500);expect(hidden()).toBe(true);
   move(1491);expect(hidden()).toBe(false);
