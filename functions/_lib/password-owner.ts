@@ -6,6 +6,7 @@ export interface PasswordEnv {
  TCC_LOGIN_EMAIL?:string; GOOGLE_OWNER_EMAIL?:string; TCC_LOGIN_PASSWORD?:string; TCC_ACCESS_TOKEN?:string;
  TCC_STATE?:KVNamespace;
 }
+const REG_KEY='tcc:owner:registration:v1';
 const SESSION='__Host-tcc_password', ISS='tcc-email-owner', LIFE=30*86400;
 const enc=new TextEncoder();
 const ownerEmail=(e:PasswordEnv)=>(e.TCC_LOGIN_EMAIL||e.GOOGLE_OWNER_EMAIL||'').trim().toLowerCase();
@@ -25,14 +26,43 @@ const getCookie=(r:Request)=> (r.headers.get('Cookie')||'').split(';').map(x=>x.
 async function sessionKey(e:PasswordEnv){const k=await crypto.subtle.importKey('raw',enc.encode(e.TCC_ACCESS_TOKEN!.trim()),{name:'HMAC',hash:'SHA-256'},false,['sign']);return new Uint8Array(await crypto.subtle.sign('HMAC',k,enc.encode('tcc-email-session-v1\x00'+ownerEmail(e)+'\x00'+e.TCC_LOGIN_PASSWORD)))}
 async function digest(s:string){return new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)))}
 async function equal(a:string,b:string){const x=await digest(a),y=await digest(b);let d=0;for(let i=0;i<x.length;i++)d|=x[i]^y[i];return d===0}
+type RegisteredCredential={salt:string;verifier:string};
+const hex=(a:Uint8Array)=>Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');
+const coreReady=(e:PasswordEnv)=>Boolean(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail(e))&&(e.TCC_ACCESS_TOKEN?.trim().length||0)>=24&&e.TCC_STATE);
+async function registered(e:PasswordEnv):Promise<RegisteredCredential|null>{
+ const raw=await e.TCC_STATE?.get(REG_KEY);if(!raw)return null;
+ const v=JSON.parse(raw);if(!/^[a-f0-9]{32}$/.test(v.salt)||!/^[a-f0-9]{64}$/.test(v.verifier))throw new Error('invalid_registration_record');
+ return v;
+}
+async function verifier(e:PasswordEnv,password:string,salt:string){
+ const pepper=await crypto.subtle.importKey('raw',enc.encode(e.TCC_ACCESS_TOKEN!.trim()),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const input=await crypto.subtle.sign('HMAC',pepper,enc.encode('tcc-register-v1\x00'+ownerEmail(e)+'\x00'+password));
+ const k=await crypto.subtle.importKey('raw',input,'PBKDF2',false,['deriveBits']);
+ return hex(new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode(salt),iterations:100000},k,256)));
+}
+async function registeredSessionKey(e:PasswordEnv,c:RegisteredCredential){
+ const k=await crypto.subtle.importKey('raw',enc.encode(e.TCC_ACCESS_TOKEN!.trim()),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ return new Uint8Array(await crypto.subtle.sign('HMAC',k,enc.encode('tcc-registered-session-v1\x00'+ownerEmail(e)+'\x00'+c.salt+'\x00'+c.verifier)));
+}
+export async function passwordLoginAvailable(e:PasswordEnv){
+ if(passwordConfigured(e))return true;if(!coreReady(e))return false;
+ try{return Boolean(await registered(e))}catch{return false}
+}
+async function sessionResponse(e:PasswordEnv,c?:RegisteredCredential){
+ const v=await new SignJWT({}).setProtectedHeader({alg:'HS256',typ:'JWT'}).setIssuer(ISS).setAudience('owner').setSubject(ownerEmail(e)).setIssuedAt().setExpirationTime(Math.floor(Date.now()/1000)+LIFE).sign(c?await registeredSessionKey(e,c):await sessionKey(e));
+ const out=response(200,null,{'Set-Cookie':cookie((c?'r.':'')+v,LIFE)});
+ if(c)out.headers.append('Set-Cookie','tcc_owner=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax');
+ return out;
+}
 const response=(status:number,error:string|null,extra:Record<string,string>={})=>new Response(JSON.stringify(error?{ok:false,error}:{ok:true}),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',...extra}});
 export async function passwordSessionValid(r:Request,e:PasswordEnv){
- if(!passwordConfigured(e))return false;
- try{const v=getCookie(r);if(!v)return false;const p=(await jwtVerify(v,await sessionKey(e),{issuer:ISS,audience:'owner',algorithms:['HS256'],requiredClaims:['exp','iat','sub']})).payload;return p.sub===ownerEmail(e)}catch{return false}
+ const v=getCookie(r);if(!v||!coreReady(e))return false;
+ try{const isRegistered=v.startsWith('r.'),c=isRegistered?await registered(e):null;if(isRegistered?!c:!passwordConfigured(e))return false;
+ const p=(await jwtVerify(isRegistered?v.slice(2):v,isRegistered?await registeredSessionKey(e,c!):await sessionKey(e),{issuer:ISS,audience:'owner',algorithms:['HS256'],requiredClaims:['exp','iat','sub']})).payload;return p.sub===ownerEmail(e)}catch{return false}
 }
 export async function passwordLogin(r:Request,e:PasswordEnv){
  const issues=passwordConfigurationIssues(e);
- if(issues.length){console.warn('owner-login-config-check:'+issues.join(','));return response(503,'password_not_configured');}
+ if(issues.length&&!await passwordLoginAvailable(e)){console.warn('owner-login-config-check:'+issues.join(','));return response(503,'password_not_configured');}
  if(r.headers.get('Origin')!==new URL(r.url).origin)return response(403,'origin_required');
  if(!r.headers.get('Content-Type')?.startsWith('application/json'))return response(415,'json_required');
  const ip=r.headers.get('CF-Connecting-IP')||'unknown';
@@ -47,10 +77,30 @@ export async function passwordLogin(r:Request,e:PasswordEnv){
   try{const raw=await r.text();if(raw.length>1500)return response(400,'invalid_request');data=JSON.parse(raw)}catch{return response(400,'invalid_request')}
   const email=typeof data?.email==='string'?data.email.trim().toLowerCase():'', pass=typeof data?.password==='string'?data.password:'';
   if(email.length>254||pass.length>256)return response(403,'invalid_credentials');
-  const valid=await equal(pass,e.TCC_LOGIN_PASSWORD!);
-  if(!valid||email!==ownerEmail(e))return response(403,'invalid_credentials');
-  const v=await new SignJWT({}).setProtectedHeader({alg:'HS256',typ:'JWT'}).setIssuer(ISS).setAudience('owner').setSubject(ownerEmail(e)).setIssuedAt().setExpirationTime(Math.floor(Date.now()/1000)+LIFE).sign(await sessionKey(e));
+  if(email!==ownerEmail(e))return response(403,'invalid_credentials');
+  const validLegacy=passwordConfigured(e)&&await equal(pass,e.TCC_LOGIN_PASSWORD!);
+  if(validLegacy){await kv.delete(bucket);return await sessionResponse(e)}
+  const c=await registered(e);
+  const validRegistered=Boolean(c&&await equal(await verifier(e,pass,c.salt),c.verifier));
+  if(!validRegistered)return response(403,'invalid_credentials');
   await kv.delete(bucket);
-  return response(200,null,{'Set-Cookie':cookie(v,LIFE)});
+  return await sessionResponse(e,c!);
  }catch{return response(503,'login_unavailable')}
+}
+
+// Caller must prove owner authorization before invoking this function.
+export async function registerOwnerPassword(r:Request,e:PasswordEnv){
+ if(!coreReady(e))return response(503,'registration_unavailable');
+ if(r.headers.get('Origin')!==new URL(r.url).origin)return response(403,'origin_required');
+ if(!r.headers.get('Content-Type')?.startsWith('application/json'))return response(415,'json_required');
+ try{
+  const raw=await r.text();if(raw.length>1500)return response(400,'invalid_request');
+  const data=JSON.parse(raw);const email=typeof data?.email==='string'?data.email.trim().toLowerCase():'',pass=typeof data?.password==='string'?data.password:'';
+  if(email!==ownerEmail(e))return response(403,'owner_email_required');
+  if(pass.length<8||pass.length>256||!pass.trim())return response(400,'password_length');
+  const salt=hex(crypto.getRandomValues(new Uint8Array(16)));
+  const c={salt,verifier:await verifier(e,pass,salt)};
+  await e.TCC_STATE!.put(REG_KEY,JSON.stringify(c));
+  return await sessionResponse(e,c);
+ }catch{return response(503,'registration_unavailable')}
 }
