@@ -14,6 +14,13 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
    return jsonResponse({ error: auth.error }, auth.status);
  }
  if (auth.actor !== 'owner') return jsonResponse({ error: 'owner_token_required' }, 403);
+ // Private, dated research batch. No master ranking/status mutations.
+ if(new URL(request.url).searchParams.get('batch')==='kodate-20261202'){
+   const html=await env.TCC_STATE?.get('private:kodate-batch:20261202');
+   if(!html)return jsonResponse({error:'private_batch_unavailable'},503);
+   return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Property-UI-Version':'kodate-batch-20261202-v1','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
+ }
+
  const filters=searchParams(request.url);const params=new URL(request.url).searchParams;const detailId=params.get('detailId')??'';const detailSource=params.get('detailSource')??'';if(detailId&&detailSource==='archive'){filters.mode='archive';filters.bank='kanashin';filters.page=1;filters.area='all';filters.q='';}
  if(!env.HIRO_DATA)return jsonResponse({error:'master_unavailable'},503);
  const fragment=params.get('fragment')==='1';
