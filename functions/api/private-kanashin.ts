@@ -1,6 +1,6 @@
 /** Owner-only report; source snapshot stays in private KV. */
 import { authorize, jsonResponse, type AuthEnv } from '../_lib/auth';
-import {passwordConfigured} from '../_lib/password-owner';
+import {passwordLoginAvailable} from '../_lib/password-owner';
 import { propertyLoginPage } from '../_lib/property-login';
 import { d1Store, renderReport, REPORT_KEY } from '../_lib/kanashin';
 import { searchParams,liveSearch,liveSearchPage,liveGet,sourceStats,propertyDetailRow } from '../_lib/unified-properties';
@@ -10,10 +10,14 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
  const auth = await authorize(request, env);
  if (!auth.ok) {
    const u=new URL(request.url);
-   if((auth.status===401||auth.status===403)&&!request.headers.has('Authorization')&&!request.headers.has('X-TCC-Token')&&!request.headers.has('Cf-Access-Jwt-Assertion')&&request.headers.get('Accept')?.includes('text/html')&&!u.searchParams.has('fragment')){const response=propertyLoginPage(passwordConfigured(env));response.headers.set('X-Property-UI-Version','live-market-comps-20261202-v1');return response;}
+   if((auth.status===401||auth.status===403)&&!request.headers.has('Authorization')&&!request.headers.has('X-TCC-Token')&&!request.headers.has('Cf-Access-Jwt-Assertion')&&request.headers.get('Accept')?.includes('text/html')&&!u.searchParams.has('fragment')){const response=propertyLoginPage(await passwordLoginAvailable(env));response.headers.set('X-Property-UI-Version','live-market-comps-20261202-v1');return response;}
    return jsonResponse({ error: auth.error }, auth.status);
  }
  if (auth.actor !== 'owner') return jsonResponse({ error: 'owner_token_required' }, 403);
+ if(new URL(request.url).searchParams.get('register')==='1'&&request.headers.get('Accept')?.includes('text/html')){
+   const r=propertyLoginPage(await passwordLoginAvailable(env),true);
+   return new Response(r.body,{status:200,headers:r.headers});
+ }
  // Private, dated research batch. No master ranking/status mutations.
  if(new URL(request.url).searchParams.get('batch')==='kodate-20261202'){
    const html=await env.TCC_STATE?.get('private:kodate-batch:20261202');
