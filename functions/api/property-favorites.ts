@@ -5,10 +5,12 @@ interface Env extends AuthEnv {HIRO_DATA?:D1Database;TCC_STATE?:KVNamespace}
 type Doc=Record<string,unknown>;
 async function rows(db:D1Database,sql:string,a:unknown[]=[]){const r=await db.prepare(sql).bind(...a).all<Doc>();if(!r.success)throw Error('query_failed');return r.results??[]}
 const select='SELECT favorite_key,source_id,source,label,selected,revision,updated_at FROM property_favorites';
+const withRequest=`SELECT f.*, d.status AS document_request_status, d.note AS document_request_note
+ FROM property_favorites f LEFT JOIN property_favorite_document_requests d ON d.favorite_key=f.favorite_key`;
 export const onRequestGet:PagesFunction<Env>=async({request,env})=>{
  const a=await authorize(request,env);if(!a.ok)return jsonResponse({error:a.error},a.status);if(a.actor!=='owner')return jsonResponse({error:'owner_required'},403);
  if(!env.HIRO_DATA)return jsonResponse({error:'storage_unavailable'},503);
- try{return jsonResponse({rows:await rows(env.HIRO_DATA,select+' ORDER BY updated_at DESC LIMIT 1000')})}catch{return jsonResponse({error:'read_failed'},503)}
+ try{return jsonResponse({rows:await rows(env.HIRO_DATA,withRequest+' ORDER BY f.selected DESC,f.updated_at DESC LIMIT 1000')})}catch{return jsonResponse({error:'read_failed'},503)}
 };
 export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
  const a=await authorize(request,env);if(!a.ok)return jsonResponse({error:a.error},a.status);if(a.actor!=='owner')return jsonResponse({error:'owner_required'},403);
@@ -32,8 +34,19 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
   }
   const expected=Number(b.expectedRevision),selected=b.selected?1:0;
   if(Number(old?.revision??0)!==expected)return jsonResponse({error:'revision_conflict',row:old??null},409);
-  await rows(env.HIRO_DATA,"INSERT INTO property_favorites(favorite_key,source_id,source,label,selected,revision) VALUES(?,?,?,?,?,1) ON CONFLICT(favorite_key) DO UPDATE SET source_id=excluded.source_id,source=excluded.source,label=excluded.label,selected=excluded.selected,revision=property_favorites.revision+1,updated_at=CURRENT_TIMESTAMP WHERE property_favorites.revision=?",[key,id,source,label.slice(0,250),selected,expected]);
-  const saved=(await rows(env.HIRO_DATA,select+' WHERE favorite_key=?',[key]))[0];
+  const db=env.HIRO_DATA;
+  const write=db.prepare("INSERT INTO property_favorites(favorite_key,source_id,source,label,selected,revision) VALUES(?,?,?,?,?,1) ON CONFLICT(favorite_key) DO UPDATE SET source_id=excluded.source_id,source=excluded.source,label=excluded.label,selected=excluded.selected,revision=property_favorites.revision+1,updated_at=CURRENT_TIMESTAMP WHERE property_favorites.revision=?").bind(key,id,source,label.slice(0,250),selected,expected);
+  const followUp=selected
+   ? db.prepare(`INSERT INTO property_favorite_document_requests(favorite_key,source_id,source)
+      SELECT favorite_key,source_id,source FROM property_favorites WHERE favorite_key=? AND selected=1 AND revision=?
+      ON CONFLICT(favorite_key) DO UPDATE SET status='history_pending',note=NULL,source_id=excluded.source_id,
+      source=excluded.source,updated_at=CURRENT_TIMESTAMP WHERE property_favorite_document_requests.status='cancelled'`).bind(key,expected+1)
+   : db.prepare(`UPDATE property_favorite_document_requests SET status='cancelled',updated_at=CURRENT_TIMESTAMP
+      WHERE favorite_key=? AND status='history_pending' AND EXISTS (
+        SELECT 1 FROM property_favorites WHERE favorite_key=? AND selected=0 AND revision=?)`).bind(key,key,expected+1);
+  if(b.legacyImport===true)await write.run();
+  else await db.batch([write,followUp]);
+  const saved=(await rows(db,withRequest+' WHERE f.favorite_key=?',[key]))[0];
   if(!saved||saved.selected!==selected||Number(saved.revision)!==expected+1)return jsonResponse({error:'revision_conflict',row:saved??null},409);
   return jsonResponse({row:saved});
  }catch{return jsonResponse({error:'favorite_write_failed'},503)}

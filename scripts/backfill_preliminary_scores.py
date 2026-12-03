@@ -1,21 +1,38 @@
 """Backfill conservative, source-hash-bound provisional scores, never official ranking."""
 import argparse, datetime, hashlib, importlib.util, json, math, pathlib, re, subprocess, sys, tempfile
-P=argparse.ArgumentParser();P.add_argument('formula',type=pathlib.Path);P.add_argument('--apply',action='store_true');P.add_argument('--batch',type=int,default=1500);P.add_argument('--max-rows',type=int,default=100000);a=P.parse_args()
+P=argparse.ArgumentParser()
+P.add_argument('formula', type=pathlib.Path)
+P.add_argument('--apply', action='store_true')
+P.add_argument('--batch', type=int, default=1500)
+P.add_argument('--max-rows', type=int, default=100000)
+P.add_argument('--houses', action='store_true', help='Update houses only')
+P.add_argument('--d1-module', type=pathlib.Path, help='Use the shared data-platform D1 client')
+a=P.parse_args()
+if a.batch < 1 or a.max_rows < 1:
+ P.error('--batch and --max-rows must be positive')
 blob=a.formula.read_bytes().replace(b'\r\n',b'\n');sha=hashlib.sha1(b'blob '+str(len(blob)).encode()+b'\0'+blob).hexdigest()
 assert sha=='c76284c9d92c6a7ab55593a0f5d117764dd74e14',sha
 spec=importlib.util.spec_from_file_location('canonical_score',a.formula);mod=importlib.util.module_from_spec(spec);sys.modules[spec.name]=mod;spec.loader.exec_module(mod)
+d1=None
+if a.d1_module:
+ spec=importlib.util.spec_from_file_location('shared_d1_client',a.d1_module)
+ d1=importlib.util.module_from_spec(spec)
+ spec.loader.exec_module(d1)
 def run(args):
  p=subprocess.run(['wrangler.cmd','d1','execute','hiro-data','--remote',*args,'--json'],capture_output=True,shell=True)
  if p.returncode:raise RuntimeError('wrangler exit '+str(p.returncode)+' '+p.stderr.decode('utf-8','replace')[-500:])
  return [{'success':True}] if '--file' in args else json.loads(p.stdout.decode('utf-8-sig'))
 def sql(v):return "'"+str(v).replace("'","''")+"'"
 def n(v):return v if isinstance(v,(float,int)) and math.isfinite(v) and v>0 else None
-stored="COALESCE(typeof(json_extract(p.raw_json,'$.notion.総合点')) IN ('integer','real') AND json_extract(p.raw_json,'$.notion.総合点') BETWEEN 0 AND 100,0)"
+stored_score="json_extract(CASE WHEN json_valid(p.raw_json) THEN p.raw_json ELSE '{}' END,'$.notion.総合点')"
+stored=f"COALESCE(typeof({stored_score}) IN ('integer','real') AND {stored_score} BETWEEN 0 AND 100,0)"
+genre=" AND (p.genre LIKE '%戸建%' OR p.genre IN ('HOUSE_RESIDENTIAL','HOUSE_INVESTMENT'))" if a.houses else ""
 cursor='';total=0;missing_yield=0;zeros=0
 while total<a.max_rows:
  q="""SELECT p.property_id,p.row_hash,p.name,p.address,p.pref,p.city,p.price_man,p.gross_yield,p.rent_year_man,p.built_year,p.structure,p.walk_min,p.rebuild_ok,p.source_url,p.status FROM properties p LEFT JOIN property_preliminary_scores s ON p.property_id=s.property_id AND p.row_hash=s.source_row_hash AND s.formula_sha="""+sql(sha)+""" WHERE p.status='active' AND p.price_man>0 AND p.row_hash IS NOT NULL AND p.row_hash<>'' AND NOT ("""+stored+""") AND s.property_id IS NULL AND p.property_id>"""+sql(cursor)+" ORDER BY p.property_id LIMIT "+str(min(a.batch,a.max_rows-total))
- rows=run(['--command',q])[0]['results'];ifempty=not rows
- if ifempty:break
+ q=q.replace(" ORDER BY p.property_id LIMIT ",genre+" ORDER BY p.property_id LIMIT ",1)
+ rows=d1.rows(q) if d1 else run(['--command',q])[0]['results']
+ if not rows:break
  statements=[]
  for x in rows:
   price=n(x['price_man']);y=n(x['gross_yield']);rent=n(x['rent_year_man']);built=n(x['built_year'])
@@ -42,7 +59,9 @@ while total<a.max_rows:
   payload={'scores':res.scores,'angles':res.angles,'score_gates':res.gates,'preliminary':True,'missing':missing,'score_formula_sha':sha,'score_assumptions':res.detail.get('前提'),'input':{'price_man':price,'gross_yield':y,'rent_year_man':rent,'built_year':built,'structure':structure,'walk_min':walk,'rebuild_ok':x['rebuild_ok']}}
   vals=','.join(sql(v) for v in [x['property_id'],x['row_hash'],sha,res.total,res.rank,json.dumps(payload,ensure_ascii=False,separators=(',',':'))])
   statements.append("INSERT INTO property_preliminary_scores(property_id,source_row_hash,formula_sha,total_score,rank,score_json) SELECT "+vals+" WHERE EXISTS(SELECT 1 FROM properties p WHERE p.property_id="+sql(x['property_id'])+" AND p.row_hash="+sql(x['row_hash'])+" AND p.status='active' AND NOT ("+stored+")) ON CONFLICT(property_id) DO UPDATE SET source_row_hash=excluded.source_row_hash,formula_sha=excluded.formula_sha,total_score=excluded.total_score,rank=excluded.rank,score_json=excluded.score_json,computed_at=CURRENT_TIMESTAMP WHERE property_preliminary_scores.source_row_hash<>excluded.source_row_hash OR property_preliminary_scores.formula_sha<>excluded.formula_sha;")
- if a.apply:
+ if a.apply and d1:
+  d1.run_statements([statement.rstrip(';') for statement in statements])
+ elif a.apply:
   with tempfile.TemporaryDirectory() as d:
    file=pathlib.Path(d)/'batch.sql';file.write_text('\n'.join(statements),encoding='utf-8')
    result=run(['--file',str(file),'--yes'])

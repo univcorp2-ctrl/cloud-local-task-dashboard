@@ -12,3 +12,17 @@ it('defaults to score sorted all inventory and clears stale filters on quick nav
  const html=renderUnified(filter,{total:25,limit:25,rows:[]},[]);
  expect(html).toContain('戸建1000万円以下');expect(html).toContain('新着戸建');expect(html).toContain('maxPrice=1000');expect(html).not.toContain('maxPrice=undefined');
 });
+it('links the filtered recommendation view to a separate discovery query on the same dashboard',()=>{
+ const primary=searchParams('https://x/?mode=ranked&bank=all&genre=戸建&area=東京都');
+ const html=renderUnified(primary,{total:8,limit:25,rows:[]},[]);
+ expect(html).toContain('戸建の調査候補');
+ expect(html).toContain('mode=discovery');
+ const discovery=searchParams('https://x/?mode=discovery&bank=all&genre=戸建&area=東京都&maxPrice=1500');
+ expect(discovery.mode).toBe('discovery');
+ const q=liveSql(discovery);
+ expect(q.count).toContain("source_url LIKE 'https://%'");
+ expect(q.count).toContain('property_exclusions');
+ expect(q.count).toContain('rebuild_ok');
+ expect(q.args).toContain(1500);
+ expect(q.args).toContain('東京都');
+});

@@ -319,6 +319,25 @@
       ]
     },
     {
+      "inspectedAt": "2026-12-03T07:52:42.1431826Z",
+      "phase": "候補発掘と自動分析",
+      "confidence": "本番D1の掲載リンク・価格・所在地を使い、調査候補を選別",
+      "progressPercent": 80,
+      "lastActionResult": "本番データと既存の物件ソースを使用。掲載根拠・価格・所在地がある候補を表示",
+      "id": "property-discovery-automation",
+      "priority": "P0",
+      "links": [
+        {
+          "url": "https://cloud-local-task-dashboard.pages.dev/api/private-kanashin?mode=discovery&bank=all&genre=%E6%88%B8%E5%BB%BA",
+          "label": "戸建の調査候補"
+        }
+      ],
+      "title": "物件ダッシュボード｜全媒体の調査候補",
+      "nextAction": "既存の定期タスクで収集・差分計算・審査の結果を照合する",
+      "executionStatus": "既存ランキングに調査候補への導線を追加。戸建の差分計算とAIによる追加審査を実装",
+      "visibility": "public_alias_only"
+    },
+    {
       "nextAction": "本人端末で確認メールを受け取り、登録後の在庫表示を確認",
       "confidence": "Chrome とローカル Pages・D1 で新規登録、コード再利用拒否、再ログインを確認",
       "lastActionResult": "URL貼り付け欄を廃止。直接登録、誤コード拒否、再送制限、登録後セッションの確認が完了",
@@ -6694,5 +6713,5 @@
     }
   ],
   "privateSummary": "非公開repoは詳細を公開サイトに配信せず、カテゴリ集計だけ掲載。詳細はNotion/DriveのPrivate台帳を参照",
-  "activeProjectsUpdatedAt": "2026-12-03T07:23:36.511000+00:00"
+  "activeProjectsUpdatedAt": "2026-12-03T07:52:42.421909+00:00"
 }

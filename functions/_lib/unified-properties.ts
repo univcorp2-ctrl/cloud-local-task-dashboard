@@ -1,7 +1,8 @@
 import {PREFS,OTHER_KANTO,parseFilters,type Filters} from './property-filters';
 const bankAliases:Record<string,string[]>={kanashin:['かながわ信金','かながわ信用金庫','神奈川信金','神奈川信用金庫','神奈川の信金'],kanashin_db:['かながわ信金','かながわ信用金庫','神奈川信金','神奈川信用金庫','神奈川の信金'],shizuoka:['静岡銀行'],jfc:['日本政策金融公庫'],resona:['りそな銀行'],yokohama:['横浜銀行'],chiba:['千葉銀行'],shichijushichi:['七十七銀行'],kobe:['神戸信用金庫','神戸信金'],asuka:['あすか信用組合','あすか信組','飛鳥信用組合'],kiraboshi:['きらぼし銀行'],gunma:['群馬銀行'],tochigi:['栃木銀行'],ashikaga:['足利銀行']};
-const modes=['ranked','new','inventory','review','archive'] as const;
+const modes=['ranked','discovery','new','inventory','review','archive'] as const;
 export type Mode=typeof modes[number];
+export const DISCOVERY_LIMIT=100;
 export type Search=Filters&{mode:Mode;q:string;source:string;genre:string;structure:string;sort:string;scored:string;maxPrice?:number;minYield?:number;maxWalk?:number;rebuild?:string};
 const sources=['all','notion','muse','terass','terass_house','cgs','estateboard','daiwa','ai_observation'];
 export function searchParams(url:string):Search{
@@ -81,7 +82,9 @@ export function liveSql(f:Search){
  if(f.rebuild==='yes')w+=" AND "+positiveRebuild;
  if(f.rebuild==='verified')w+=" AND "+verifiedRebuild;
  if(f.rebuild==='hold')w+=" AND NOT ("+negativeRebuild+") AND NOT "+verifiedRebuild;
- if(f.mode==='review')w+=" AND source='notion' AND COALESCE("+stage+",'') NOT IN ("+deny+") AND COALESCE("+status+",'') NOT IN ("+deny+") AND COALESCE("+sale+",'') NOT IN ("+deny+") AND COALESCE("+path('次の一手')+",'') NOT LIKE '%重複統合済%' AND COALESCE(rebuild_ok,'') NOT IN ('不可','再建築不可','false','0') AND COALESCE(hazard,'') NOT IN ('赤','レッド','レッドゾーン')";
+ if(f.mode==='review'||f.mode==='discovery')w+=" AND COALESCE("+stage+",'') NOT IN ("+deny+") AND COALESCE("+status+",'') NOT IN ("+deny+") AND COALESCE("+sale+",'') NOT IN ("+deny+") AND COALESCE("+path('次の一手')+",'') NOT LIKE '%重複統合済%' AND NOT ("+negativeRebuild+") AND COALESCE(hazard,'') NOT IN ('赤','レッド','レッドゾーン')";
+ if(f.mode==='review')w+=" AND source='notion'";
+ if(f.mode==='discovery')w+=" AND source_url LIKE 'https://%' AND length(trim(COALESCE(address,'')))>0 AND last_seen>=date('now','+9 hours','-14 days')";
  if(f.area==='unknown')w+=" AND (pref IS NULL OR trim(pref)='')";
  else if(f.area==='other-kanto'){w+=' AND pref IN (?,?,?,?)';args.push(...OTHER_KANTO)}
  else if(f.area!=='all'){w+=' AND pref=?';args.push(f.area)}
@@ -98,17 +101,26 @@ export function liveSql(f:Search){
  const priority=(alias:string)=>"CASE WHEN "+alias+".source='notion' THEN 0 ELSE 1 END";
  const better="("+priority('peer')+"<"+priority('properties')+" OR ("+priority('peer')+"="+priority('properties')+" AND (COALESCE(peer.last_seen,'')>COALESCE(properties.last_seen,'') OR (COALESCE(peer.last_seen,'')=COALESCE(properties.last_seen,'') AND peer.property_id<properties.property_id))))";
  const exclusion=" AND "+retired('properties')+" AND NOT EXISTS (SELECT 1 FROM property_listing_groups g WHERE g.url=properties.source_url AND g.conflict=0 AND NOT EXISTS(SELECT 1 FROM property_notion_retired_pages t WHERE t.target_id=properties.property_id) AND EXISTS (SELECT 1 FROM properties peer WHERE peer.source_url=g.url AND "+w+" AND "+retired('peer')+" AND NOT EXISTS(SELECT 1 FROM property_notion_retired_pages t WHERE t.target_id=peer.property_id) AND "+better+"))";
- const hardExclude=f.rebuild||f.mode==='review'?" AND NOT EXISTS (SELECT 1 FROM property_exclusions x WHERE x.excluded=1 AND (x.source_id=properties.property_id OR x.exclusion_key=(SELECT i.canonical_id FROM v_property_identity i WHERE i.property_id=properties.property_id)))":"";
+ const hardExclude=f.rebuild||f.mode==='review'||f.mode==='discovery'?" AND NOT EXISTS (SELECT 1 FROM property_exclusions x WHERE x.excluded=1 AND (x.source_id=properties.property_id OR x.exclusion_key=(SELECT i.canonical_id FROM v_property_identity i WHERE i.property_id=properties.property_id)))":"";
  const base=" FROM "+from+" WHERE "+w+exclusion+hardExclude+scoreWhere(f,effectiveScore);
- return {args:[...args,...args],count:"SELECT count(*) n"+base,rows:"WITH page AS (SELECT "+fields+base+" ORDER BY "+order+" LIMIT ? OFFSET ?) SELECT page.*,i.canonical_id,i.identity_state,i.ad_rows,i.ad_sources FROM page JOIN v_property_identity i ON i.property_id=page.id ORDER BY "+(f.sort==='price'?"page.price_man ASC,page.score DESC,page.id":f.sort==='new'?"page.first_seen DESC,page.id":"page.score DESC,page.gross_yield DESC,page.last_seen DESC,page.id")};
+ const count=f.mode==='discovery'
+  ? "SELECT count(*) n FROM (SELECT 1"+base+" LIMIT "+DISCOVERY_LIMIT+")"
+  : "SELECT count(*) n"+base;
+ return {args:[...args,...args],count,rows:"WITH page AS (SELECT "+fields+base+" ORDER BY "+order+" LIMIT ? OFFSET ?) SELECT page.*,i.canonical_id,i.identity_state,i.ad_rows,i.ad_sources FROM page JOIN v_property_identity i ON i.property_id=page.id ORDER BY "+(f.sort==='price'?"page.price_man ASC,page.score DESC,page.id":f.sort==='new'?"page.first_seen DESC,page.id":"page.score DESC,page.gross_yield DESC,page.last_seen DESC,page.id")};
+}
+
+function pageBounds(f:Search,limit:number){
+ const offset=(f.page-1)*limit;
+ const size=f.mode==='discovery'?Math.min(limit,Math.max(0,DISCOVERY_LIMIT-offset)):limit;
+ return [size,offset];
 }
 export async function liveSearch(db:D1Database,f:Search,limit=25){
  const q=liveSql(f);const run=async<T>(sql:string,a:unknown[])=>{const r=await db.prepare(sql).bind(...a).all<T>();if(!r.success)throw Error('query_failed');return r.results??[]};
- const [n,rows]=await Promise.all([run<{n:number}>(q.count,q.args),run<Record<string,unknown>>(q.rows,[...q.args,limit,(f.page-1)*limit])]);
+ const [n,rows]=await Promise.all([run<{n:number}>(q.count,q.args),run<Record<string,unknown>>(q.rows,[...q.args,...pageBounds(f,limit)])]);
  return {total:n[0]?.n??0,rows,page:f.page,limit};
 }
 export async function liveSearchPage(db:D1Database,f:Search,limit=25){
- const q=liveSql(f);const r=await db.prepare(q.rows).bind(...q.args,limit,(f.page-1)*limit).all<Record<string,unknown>>();
+ const q=liveSql(f);const r=await db.prepare(q.rows).bind(...q.args,...pageBounds(f,limit)).all<Record<string,unknown>>();
  if(!r.success)throw Error('query_failed');return r.results??[];
 }
 export async function sourceStats(db:D1Database){const r=await db.prepare("SELECT source,count(*) n,sum(status='active') active,sum(first_seen=date('now','+9 hours')) new_today,max(last_seen) last_seen FROM properties GROUP BY source ORDER BY n DESC").all();if(!r.success)throw Error('query_failed');return r.results??[]}
