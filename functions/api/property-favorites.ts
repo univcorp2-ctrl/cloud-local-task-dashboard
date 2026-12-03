@@ -44,8 +44,7 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
    : db.prepare(`UPDATE property_favorite_document_requests SET status='cancelled',updated_at=CURRENT_TIMESTAMP
       WHERE favorite_key=? AND status='history_pending' AND EXISTS (
         SELECT 1 FROM property_favorites WHERE favorite_key=? AND selected=0 AND revision=?)`).bind(key,key,expected+1);
-  if(b.legacyImport===true)await write.run();
-  else await db.batch([write,followUp]);
+  await db.batch([write,followUp]);
   const saved=(await rows(db,withRequest+' WHERE f.favorite_key=?',[key]))[0];
   if(!saved||saved.selected!==selected||Number(saved.revision)!==expected+1)return jsonResponse({error:'revision_conflict',row:saved??null},409);
   return jsonResponse({row:saved});
