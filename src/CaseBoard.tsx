@@ -67,15 +67,25 @@ const propertyFromHash=(hash:string):string|null=>{
     return id.trim()&&id.length<=200?id:null;
   }catch{return null;}
 };
+const hasCheckDate=(a:Action)=>Boolean(a.occurredAt&&Number.isFinite(Date.parse(a.occurredAt)));
 function inventoryLabel(a:Action) {
-  if(a.action!=='stock_confirmed'||!a.evidenceUrl||!a.occurredAt||!Number.isFinite(Date.parse(a.occurredAt)))return null;
-  switch(a.result){
-    case 'available': case '販売中': return '販売中';
-    case 'under_offer': case '買付あり': return '競合買付あり・成約未確認';
-    case 'sold': case '成約済': case '成約済み': return '成約済み';
-    case 'withdrawn': case '販売停止': return '販売停止';
+  if(!['reply','docs_received','status_change'].includes(a.action)||!['email','imap'].includes(a.channel)||
+    !a.evidenceUrl?.startsWith('https://mail.google.com/')||!hasCheckDate(a))return null;
+  // Use existing action and result options. Optional explicit markers in the owner-only memo
+  // distinguish a seller report from a generic reply or a portal check.
+  const mark=a.note?.match(/^\[stock:(available|under_offer|sold|withdrawn)\]\s*$/m)?.[1];
+  switch(mark??(a.result==='sold'?'sold':'')){
+    case 'available': return '販売中';
+    case 'under_offer': return '競合買付あり・成約未確認';
+    case 'sold': return '成約済み';
+    case 'withdrawn': return '販売停止';
     default:return null;
   }
+}
+function listingLabel(a:Action) {
+  if(a.action!=='status_change'||!a.listingUrl||!hasCheckDate(a))return null;
+  if(a.result==='listing_ended')return '掲載終了';
+  return /^\[listing:active\]\s*$/m.test(a.note??'')?'掲載確認':null;
 }
 const labelClass=(label:string)=>/ブロック|エラー|停止|未割当|未接続|未検証/.test(label)?'cb-negative':/受領|完了|済/.test(label)?'cb-good':'cb-neutral';
 const age=(date:string|null|undefined)=>date?fmtJst(date):'未記録';
@@ -159,7 +169,7 @@ export default function CaseBoard({onConnect}:{onConnect:()=>void}){
       const sent=group.find(a=>a.action==='request_docs'&&['sent','form_sent'].includes(a.result));
       const error=group.find(a=>a.result==='error');
       const stock=group.find(a=>inventoryLabel(a)!==null);
-      const adCheck=group.find(a=>a.action==='listing_checked'&&a.result==='掲載確認'&&a.listingUrl&&a.occurredAt&&Number.isFinite(Date.parse(a.occurredAt)));
+      const adCheck=group.find(a=>listingLabel(a)!==null);
       const listing=group.find(a=>a.listingUrl)?.listingUrl;
       return {stock,adCheck,listing,recent:group[0],label:received?'資料受領ログあり':sent?'請求記録あり・受領未照合':error?'請求・連絡エラー':'送信・受領未検証',evidence:received||sent||error||group[0]};
     })
@@ -233,7 +243,7 @@ export default function CaseBoard({onConnect}:{onConnect:()=>void}){
         <span className={'cb-chip '+labelClass(r.label)}>{r.label}</span></summary>
         <div className="cb-case-body"><p>最後の記録：{r.recent.action} ／ {r.recent.result||'結果未取得'} ／ {r.recent.channel||'媒体不明'}</p>
         <p>販売状況：{r.stock?`${inventoryLabel(r.stock)}（${age(r.stock.occurredAt)}時点）`:'売主・仲介による確認なし'}</p>
-        <p>広告：{r.adCheck?`${age(r.adCheck.occurredAt)}に掲載確認`:'掲載確認日時は未記録'}。広告の掲載は在庫の確認ではありません。</p>
+        <p>広告：{r.adCheck?`${age(r.adCheck.occurredAt)}に${listingLabel(r.adCheck)}`:'掲載確認日時は未記録'}。広告の掲載は在庫の確認ではありません。</p>
         <p>Drive保存先：{r.recent.driveFolder||'未記録（保存検証なし）'}</p>
         <div className="cb-links">{r.recent.propertyId&&<a href={propertyHref(r.recent.propertyId)}>この物件の個別リンク ↗</a>}<a href={r.recent.url} target="_blank" rel="noreferrer">Notion原本 ↗</a>{r.evidence.evidenceUrl&&<a href={r.evidence.evidenceUrl} target="_blank" rel="noreferrer">資料関連の証拠 ↗</a>}{r.stock?.evidenceUrl&&<a href={r.stock.evidenceUrl} target="_blank" rel="noreferrer">販売状況の証拠 ↗</a>}{r.listing&&<a href={r.listing} target="_blank" rel="noreferrer">元の掲載 ↗</a>}</div></div>
       </details>):<p className="cb-alert">仕入れアクションログ：{flow?.actions.error||'接続未完了。空欄は資料未着と同義ではありません。'}</p>}
