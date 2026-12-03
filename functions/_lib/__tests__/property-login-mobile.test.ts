@@ -28,14 +28,26 @@ describe('registration link mobile recovery',()=>{
   expect(input('reg-submit').disabled).toBe(false);
   expect(input('reg-email').value).toBe('fixture@example.test');expect(input('reg-email').readOnly).toBe(true);
  });
- it('offers URL paste instead of a disabled form and rejects wrong site',async()=>{
+ it('opens the email and password form directly from the ordinary login page',async()=>{
   await mount();el('show-register').click();
-  expect(el('invite-help').hidden).toBe(false);expect(el('register').hidden).toBe(true);
-  input('invite-url').value='https://other.example'+path+'#invite='+token;el('use-invite').click();
-  expect(el('register').hidden).toBe(true);
-  input('invite-url').value=location.origin+path+'#invite='+token;el('use-invite').click();await wait();
   expect(el('register').hidden).toBe(false);expect(input('reg-submit').disabled).toBe(false);
-  expect(input('reg-email').value).toBe('fixture@example.test');expect(input('reg-email').readOnly).toBe(true);
-  expect(input('invite-url').value).toBe('');expect(location.hash).toBe('#invite='+token);
+  expect(input('reg-email').readOnly).toBe(false);
+  expect(document.getElementById('invite-url')).toBeNull();
+  expect(location.hash).toBe('');
+  const fetchMock=vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ challenge: 'a'.repeat(32) }),{status:202}));
+  input('reg-email').value='fixture@example.test';
+  input('reg-pass').value=input('reg-confirm').value='fixture-password';
+  el('register').dispatchEvent(new Event('submit',{cancelable:true}));
+  await wait();
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({action:'send_code',email:'fixture@example.test'});
+  expect(el('code-fields').hidden).toBe(false);
+  input('reg-code').value='12345678';
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({error:'invalid_registration_code'}),{status:403}));
+  el('register').dispatchEvent(new Event('submit',{cancelable:true}));
+  await wait();
+  expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+   action:'confirm_code',email:'fixture@example.test',password:'fixture-password',challenge:'a'.repeat(32),code:'12345678',
+  });
+  expect(el('reg-status').textContent).toContain('確認コード');
  });
 });

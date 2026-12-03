@@ -91,8 +91,10 @@ export async function passwordLogin(r:Request,e:PasswordEnv){
  }catch{return response(503,'login_unavailable')}
 }
 
-// Caller must prove owner authorization or pass the hash of the presented invite.
-export async function registerOwnerPassword(e:PasswordEnv,data:{email?:unknown;password?:unknown},inviteHash?:string){
+type RegistrationProof=string|{challenge:string;digest:string};
+
+// Caller must prove owner authorization or pass proof to consume in the write transaction.
+export async function registerOwnerPassword(e:PasswordEnv,data:{email?:unknown;password?:unknown},proof?:RegistrationProof){
  const db=e.HIRO_DATA;
  if(!coreReady(e)||!db)return response(503,'registration_unavailable');
  const email=typeof data.email==='string'?data.email.trim().toLowerCase():'';
@@ -104,13 +106,22 @@ export async function registerOwnerPassword(e:PasswordEnv,data:{email?:unknown;p
   const c={salt,verifier:await verifier(e,pass,salt)};
   const session=await sessionResponse(e,c);
   const upsert='ON CONFLICT(email) DO UPDATE SET salt=excluded.salt, verifier=excluded.verifier';
-  if(inviteHash){
+  if(typeof proof==='string'){
    const now=Math.floor(Date.now()/1000);
    const write=db.prepare(`INSERT INTO owner_password_credentials (email,salt,verifier)
-    SELECT ?,?,? FROM owner_registration_invites WHERE token_hash=? AND expires_at>? ${upsert}`).bind(email,salt,c.verifier,inviteHash,now);
-   const consume=db.prepare('DELETE FROM owner_registration_invites WHERE token_hash=? AND expires_at>?').bind(inviteHash,now);
+    SELECT ?,?,? FROM owner_registration_invites WHERE token_hash=? AND expires_at>? ${upsert}`).bind(email,salt,c.verifier,proof,now);
+   const consume=db.prepare('DELETE FROM owner_registration_invites WHERE token_hash=? AND expires_at>?').bind(proof,now);
    const [saved]=await db.batch([write,consume]);
    if(saved.meta.changes===0)return response(403,'invalid_or_expired_invite');
+  }else if(proof){
+   const now=Math.floor(Date.now()/1000);
+   const match='email=? AND challenge=? AND digest=? AND expires_at>? AND attempts>0';
+   const params=[email,proof.challenge,proof.digest,now];
+   const write=db.prepare(`INSERT INTO owner_password_credentials (email,salt,verifier)
+    SELECT ?,?,? FROM owner_registration_codes WHERE ${match} ${upsert}`).bind(email,salt,c.verifier,...params);
+   const consume=db.prepare(`UPDATE owner_registration_codes SET attempts=0,digest='' WHERE ${match}`).bind(...params);
+   const [saved]=await db.batch([write,consume]);
+   if(saved.meta.changes===0)return response(403,'invalid_registration_code');
   }else{
    await db.prepare(`INSERT INTO owner_password_credentials (email,salt,verifier) VALUES (?,?,?) ${upsert}`).bind(email,salt,c.verifier).run();
   }

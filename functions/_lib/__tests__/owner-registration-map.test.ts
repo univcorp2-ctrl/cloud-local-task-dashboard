@@ -95,8 +95,8 @@ describe('owner verified self registration',()=>{
  });
  it('offers registration without revealing secrets or requiring a code when already verified',async()=>{
   const anon=await propertyLoginPage(true).text(),owner=await propertyLoginPage(true,true).text();
-  expect(anon).toContain('id="show-register"');expect(anon).toContain('id="register" hidden');expect(anon).not.toContain('id="reg-code"');expect(anon).not.toContain('/api/pair/redeem');
-  expect(owner).toContain('id="register">');expect(owner).not.toContain('id="reg-code"');
+  expect(anon).toContain('id="show-register"');expect(anon).toContain('id="register" hidden');expect(anon).not.toContain('id="invite-url"');expect(anon).not.toContain('/api/pair/redeem');
+  expect(owner).toContain('id="register">');expect(owner).toContain('id="code-fields" hidden');
   for(const html of [anon,owner]){const js=html.match(/<script>([\s\S]+)<\/script>/)?.[1];expect(()=>new Function(js!)).not.toThrow()}
  });
 });

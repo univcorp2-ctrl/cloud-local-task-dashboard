@@ -1,7 +1,217 @@
-/** Owner login and email invitation; no manual pairing code required. */
-export function propertyLoginPage(ready=false,ownerVerified=false){
-const html=`<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>物件ダッシュボード｜ログイン・新規登録</title><style>*{box-sizing:border-box}body{margin:0;background:#f6f5ef;color:#213631;font:16px/1.6 system-ui,sans-serif}main{max-width:460px;margin:8vh auto;padding:20px}section{background:white;border:1px solid #d7dfd9;border-radius:12px;padding:22px}h1{font-size:23px;margin:0 0 12px}h2{font-size:19px}input,button{font:inherit;width:100%;min-height:48px;margin:6px 0 12px;padding:9px;border:1px solid #a9bdb5;border-radius:7px}button{background:#17665b;color:white;cursor:pointer}button:disabled{opacity:.5}a{color:#17665b}[hidden]{display:none!important}</style></head><body><main><section><h1>物件ダッシュボード</h1><form id="login"><label for="email">メールアドレス</label><input id="email" type="email" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" required><label for="password">パスワード</label><input id="password" type="password" autocomplete="current-password" required><button${ready?'':' disabled'}>ログイン</button></form><p id="status" role="status">初回パスワード設定は新規登録から行ってください。</p><button type="button" id="show-register" style="background:white;color:#17665b">新規登録</button><div id="invite-help" hidden><p>登録メールのリンクを開くか、メール本文のURLをコピーして下に貼り付けてください。</p><a href="https://mail.google.com/mail/u/0/#search/subject%3A%22%E6%9C%AC%E4%BA%BA%E5%B0%82%E7%94%A8%E3%83%BB%E6%96%B0%E8%A6%8F%E7%99%BB%E9%8C%B2%E3%83%AA%E3%83%B3%E3%82%AF%22" target="_blank" rel="noopener noreferrer">登録メールをGmailで探す</a><label for="invite-url">登録専用URL</label><input id="invite-url" type="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="メール内のURLを貼り付け"><button type="button" id="use-invite">登録リンクを読み込む</button><p id="invite-status" role="status"></p></div><form id="register"${ownerVerified?'':' hidden'}><h2>メールアドレスとパスワードを登録</h2><p id="reg-help">登録専用メールのリンクから開いてください。ペアリングコードは不要です。</p><label for="reg-email">メールアドレス</label><input id="reg-email" type="email" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" required><label for="reg-pass">新しいパスワード（8文字以上）</label><input id="reg-pass" type="password" autocomplete="new-password" minlength="8" maxlength="256" required><label for="reg-confirm">パスワード確認</label><input id="reg-confirm" type="password" autocomplete="new-password" required><button id="reg-submit">登録してログイン</button><p id="reg-status" role="status"></p></form></section></main><script>const g=id=>document.getElementById(id);const verified=${ownerVerified};let invite=new URLSearchParams(location.hash.slice(1)).get("invite")||"";let inviteChecked=false;const available=()=>verified||inviteChecked;const shaped=()=>/^[a-f0-9]{64}$/.test(invite);function show(){const ok=available();
-for(const id of ["login","status","show-register"])g(id).hidden=inviteChecked;
-g("invite-help").hidden=ok;g("register").hidden=!ok;g("reg-submit").disabled=!ok;if(ok){g("reg-help").textContent=inviteChecked?"本人確認済みです。新しいパスワードだけ入力してください。":"メールアドレスと新しいパスワードを入力してください。";(inviteChecked?g("reg-pass"):g("reg-email")).focus()}else g("invite-url").focus()}async function checkInvite(){if(verified){show();return}if(!shaped()){show();return}g("invite-help").hidden=false;g("register").hidden=true;g("invite-status").textContent="登録リンクを確認中…";try{const r=await fetch("/api/password-register",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"verify",invite})});const d=await r.json();if(!r.ok||typeof d.email!=="string"){show();g("invite-status").textContent=d.error==="invalid_or_expired_invite"?"登録リンクは期限切れか使用済みです。登録済みの場合はログインしてください。":"登録リンクを確認できませんでした。時間をおいて再試行してください。";return}inviteChecked=true;g("reg-email").value=d.email;g("reg-email").readOnly=true;g("email").value=d.email;g("invite-status").textContent="";show()}catch{inviteChecked=false;show();g("invite-status").textContent="接続に失敗しました。時間をおいて再試行してください。"}}if(verified||shaped())void checkInvite();g("show-register").onclick=()=>void checkInvite();g("use-invite").onclick=()=>{try{const u=new URL(g("invite-url").value.trim());const v=new URLSearchParams(u.hash.slice(1)).get("invite")||"";if(u.origin!==location.origin||u.pathname!==location.pathname||!/^[a-f0-9]{64}$/.test(v))throw Error("invalid");invite=v;history.replaceState(null,"",location.pathname+location.search+"#invite="+v);g("invite-url").value="";g("invite-status").textContent="";inviteChecked=false;void checkInvite()}catch{g("invite-status").textContent="登録メール本文のURL全体を貼り付けてください。通常のダッシュボードURLでは登録できません。"}};async function submit(path,body,msg){try{const r=await fetch(path,{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(r.ok){try{localStorage.removeItem("tcc-access-token-v1")}catch{}const u=new URL(location.href);u.searchParams.delete("register");u.hash="";location.replace(u.href);return}const {error}=await r.json().catch(()=>({}));const messages={invalid_credentials:"メールアドレスまたはパスワードが違います。",owner_email_required:"登録対象のメールアドレスを確認してください。",invalid_or_expired_invite:"登録リンクは期限切れか使用済みです。登録済みの場合はログインしてください。",password_length:"パスワードは8文字以上で入力してください。",password_not_configured:"パスワードが未設定か、ログイン機能を利用できません。初回は登録メールのリンクを開いてください。",registration_unavailable:"登録を完了できませんでした。同じ登録リンクで再試行してください。",login_unavailable:"ログイン機能に接続できません。時間をおいて再試行してください。",too_many_attempts:"時間をおいて再試行してください。"};msg.textContent=messages[error]||"処理に失敗しました。時間をおいて再試行してください。"}catch{msg.textContent="接続に失敗しました。"}}g("login").onsubmit=async e=>{e.preventDefault();const password=g("password").value;g("password").value="";await submit("/api/password-login",{email:g("email").value,password},g("status"))};g("register").onsubmit=async e=>{e.preventDefault();if(!available())return;if(g("reg-pass").value!==g("reg-confirm").value){g("reg-status").textContent="パスワードが一致しません。";return}const password=g("reg-pass").value;g("reg-pass").value=g("reg-confirm").value="";g("reg-submit").disabled=true;try{await submit("/api/password-register",{email:g("reg-email").value,password,invite},g("reg-status"))}finally{g("reg-submit").disabled=false}};</script></body></html>`;
-return new Response(html,{status:401,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
+export function propertyLoginPage(ready: boolean, ownerVerified = false): Response {
+  const html = `<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>物件ダッシュボード｜ログイン・新規登録</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5ef;color:#213631;font:16px/1.6 system-ui,sans-serif}
+main{max-width:460px;margin:8vh auto;padding:20px}
+section{background:white;border:1px solid #d7dfd9;border-radius:12px;padding:22px}
+h1{font-size:23px;margin:0 0 12px}h2{font-size:19px}
+input,button{font:inherit;width:100%;min-height:48px;margin:6px 0 12px;padding:9px;border:1px solid #a9bdb5;border-radius:7px}
+button{background:#17665b;color:white;cursor:pointer}
+button:disabled{opacity:.5}
+.secondary{background:white;color:#17665b}
+[hidden]{display:none!important}
+</style>
+</head>
+<body><main><section>
+<h1>物件ダッシュボード</h1>
+<form id="login">
+  <label for="email">メールアドレス</label>
+  <input id="email" type="email" inputmode="email" autocapitalize="none" autocomplete="username" required>
+  <label for="password">パスワード</label>
+  <input id="password" type="password" autocomplete="current-password" required>
+  <button${ready ? '' : ' disabled'}>ログイン</button>
+</form>
+<p id="status" role="status">${ready ? '' : '初回パスワード設定は「新規登録」から進めてください。'}</p>
+<button type="button" id="show-register" class="secondary">新規登録</button>
+<form id="register"${ownerVerified ? '' : ' hidden'}>
+  <h2>新規登録</h2>
+  <p id="reg-help">メールアドレスとパスワードを入力してください。確認コードをメールで送ります。</p>
+  <label for="reg-email">メールアドレス</label>
+  <input id="reg-email" type="email" inputmode="email" autocapitalize="none" autocomplete="username" required>
+  <label for="reg-pass">パスワード（8文字以上）</label>
+  <input id="reg-pass" type="password" autocomplete="new-password" minlength="8" maxlength="256" required>
+  <label for="reg-confirm">パスワード確認</label>
+  <input id="reg-confirm" type="password" autocomplete="new-password" required>
+  <div id="code-fields" hidden>
+    <label for="reg-code">メールに届いた確認コード（8桁）</label>
+    <input id="reg-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8">
+    <button id="resend" type="button" class="secondary">確認コードを再送</button>
+    <button id="change-email" type="button" class="secondary">メールアドレスを変更</button>
+  </div>
+  <button id="reg-submit">確認コードを送る</button>
+  <p id="reg-status" role="status"></p>
+  <button id="back-login" type="button" class="secondary">ログインに戻る</button>
+</form>
+</section></main>
+<script>
+const g = id => document.getElementById(id);
+const verifiedOwner = ${ownerVerified};
+const invite = new URLSearchParams(location.hash.slice(1)).get('invite') || '';
+const regUrl = '/api/password-register';
+let inviteVerified = false;
+let challenge = '';
+const messages = {
+  invalid_credentials: 'メールアドレスまたはパスワードが違います。',
+  owner_email_required: 'ダッシュボードに登録できるメールアドレスを確認してください。',
+  invalid_or_expired_invite: '登録リンクは期限切れか使用済みです。この画面から新規登録できます。',
+  invalid_registration_code: '確認コードが違うか、期限切れです。必要に応じて確認コードを再送してください。',
+  registration_code_cooldown: '確認コードを送れるのは2分に1回です。受信トレイを確認してください。',
+  registration_mail_unavailable: '確認コードを送れませんでした。2分ほど待ってからもう一度お試しください。',
+  password_length: 'パスワードは8文字以上で入力してください。',
+  password_not_configured: 'パスワードが未設定です。初めて利用する場合は新規登録してください。',
+  registration_unavailable: '登録を完了できませんでした。時間をおいて再試行してください。',
+  login_unavailable: 'ログインできませんでした。時間をおいて再試行してください。',
+  too_many_attempts: '時間をおいて再試行してください。',
+};
+function showRegister(open) {
+  for (const id of ['login', 'status', 'show-register']) g(id).hidden = open;
+  g('register').hidden = !open;
+  const direct = verifiedOwner || inviteVerified;
+  g('reg-help').textContent = direct
+    ? 'メールアドレスと新しいパスワードを入力してください。'
+    : 'メールアドレスとパスワードを入力してください。確認コードをメールで送ります。';
+  g('reg-submit').textContent = direct || challenge ? '登録してログイン' : '確認コードを送る';
+  if (open) (inviteVerified ? g('reg-pass') : challenge ? g('reg-code') : g('reg-email')).focus();
+}
+async function post(url, body) {
+  const r = await fetch(url, {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+  });
+  return { ok: r.ok, data: await r.json().catch(() => ({})) };
+}
+function error(status, kind) {
+  status.textContent = messages[kind] || '処理に失敗しました。時間をおいて再試行してください。';
+}
+function openDashboard() {
+  try { localStorage.removeItem('tcc-access-token-v1'); } catch {}
+  const target = new URL(location.href);
+  target.searchParams.delete('register');
+  target.hash = '';
+  location.replace(target.href);
+}
+async function checkInvite() {
+  showRegister(true);
+  g('reg-status').textContent = '登録リンクを確認中…';
+  g('reg-submit').disabled = true;
+  try {
+    const result = await post(regUrl, {action: 'verify', invite});
+    if (!result.ok || typeof result.data.email !== 'string') {
+      error(g('reg-status'), result.data.error);
+      return;
+    }
+    inviteVerified = true;
+    g('reg-email').value = g('email').value = result.data.email;
+    g('reg-email').readOnly = true;
+    g('reg-status').textContent = '';
+    showRegister(true);
+  } catch {
+    error(g('reg-status'));
+  } finally {
+    g('reg-submit').disabled = false;
+  }
+}
+async function sendCode() {
+  const result = await post(regUrl, {action: 'send_code', email: g('reg-email').value});
+  if (!result.ok || typeof result.data.challenge !== 'string') {
+    error(g('reg-status'), result.data.error);
+    return;
+  }
+  challenge = result.data.challenge;
+  g('reg-email').readOnly = true;
+  g('code-fields').hidden = false;
+  g('reg-code').required = true;
+  g('reg-code').value = '';
+  g('reg-status').textContent = '登録対象のメールアドレスに確認コードが届きます。8桁のコードを入力してください。';
+  showRegister(true);
+}
+async function registerOperation(action) {
+  g('reg-submit').disabled = true;
+  g('resend').disabled = true;
+  g('change-email').disabled = true;
+  g('back-login').disabled = true;
+  try { await action(); } catch { error(g('reg-status')); }
+  finally {
+    g('reg-submit').disabled = false;
+    g('resend').disabled = false;
+    g('change-email').disabled = false;
+    g('back-login').disabled = false;
+  }
+}
+g('show-register').onclick = () => {
+  if (!g('reg-email').value) g('reg-email').value = g('email').value;
+  showRegister(true);
+};
+g('back-login').onclick = () => {
+  g('reg-pass').value = g('reg-confirm').value = '';
+  if (verifiedOwner) { openDashboard(); return; }
+  showRegister(false);
+  g('email').focus();
+};
+g('resend').onclick = () => registerOperation(sendCode);
+g('change-email').onclick = () => {
+  challenge = '';
+  g('reg-email').readOnly = false;
+  g('reg-code').required = false;
+  g('reg-code').value = '';
+  g('code-fields').hidden = true;
+  g('reg-status').textContent = '';
+  showRegister(true);
+};
+g('login').onsubmit = async event => {
+  event.preventDefault();
+  const password = g('password').value;
+  g('password').value = '';
+  try {
+    const result = await post('/api/password-login', {email: g('email').value, password});
+    if (result.ok) openDashboard();
+    else error(g('status'), result.data.error);
+  } catch { error(g('status')); }
+};
+g('register').onsubmit = event => {
+  event.preventDefault();
+  const email = g('reg-email').value;
+  const password = g('reg-pass').value;
+  if (password !== g('reg-confirm').value) {
+    g('reg-status').textContent = 'パスワードが一致しません。';
+    return;
+  }
+  return registerOperation(async () => {
+    if (!verifiedOwner && !inviteVerified && !challenge) {
+      await sendCode();
+      return;
+    }
+    const body = challenge
+      ? {action: 'confirm_code', email, password, challenge, code: g('reg-code').value.trim()}
+      : {email, password, invite: inviteVerified ? invite : ''};
+    const result = await post(regUrl, body);
+    if (result.ok) {
+      g('reg-pass').value = g('reg-confirm').value = g('reg-code').value = '';
+      openDashboard();
+    } else {
+      error(g('reg-status'), result.data.error);
+    }
+  });
+};
+if (verifiedOwner) showRegister(true);
+else if (/^[a-f0-9]{64}$/.test(invite)) void checkInvite();
+</script></body></html>`;
+  return new Response(html, {
+    status: 401,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+      'X-Robots-Tag': 'noindex, nofollow, noarchive',
+      'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    },
+  });
 }

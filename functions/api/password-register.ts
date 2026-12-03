@@ -1,13 +1,14 @@
-import { authorize, jsonResponse, type AuthEnv } from '../_lib/auth';
+import { authorize, jsonResponse } from '../_lib/auth';
 import { ownerEmail, registerOwnerPassword } from '../_lib/password-owner';
+import { handleRegistrationCode, type RegistrationCodeEnv, type RegistrationCodeInput } from '../_lib/owner-registration-code';
 
-export const onRequestPost: PagesFunction<AuthEnv> = async ({ request, env }) => {
+export const onRequestPost: PagesFunction<RegistrationCodeEnv> = async ({ request, env }) => {
   if (request.headers.get('Origin') !== new URL(request.url).origin) return jsonResponse({ error: 'origin_required' }, 403);
   const auth = await authorize(request, env);
   if (auth.ok && auth.actor !== 'owner') return jsonResponse({ error: 'owner_verification_required' }, 403);
   if (!request.headers.get('Content-Type')?.startsWith('application/json')) return jsonResponse({ error: 'json_required' }, 415);
 
-  let data: { email?: unknown; password?: unknown; invite?: unknown; action?: unknown };
+  let data: RegistrationCodeInput & { invite?: unknown; action?: unknown };
   try {
     const raw = await request.text();
     if (raw.length > 4096) return jsonResponse({ error: 'invalid_request' }, 400);
@@ -19,6 +20,7 @@ export const onRequestPost: PagesFunction<AuthEnv> = async ({ request, env }) =>
 
   const email = ownerEmail(env);
   if (auth.ok && data.action === 'verify') return jsonResponse({ ok: true, email }, 200);
+  if (data.action === 'send_code' || data.action === 'confirm_code') return handleRegistrationCode(env, data, data.action);
   if (auth.ok) return registerOwnerPassword(env, data);
   if (typeof data.invite !== 'string' || !/^[a-f0-9]{64}$/.test(data.invite) || !email) {
     return jsonResponse({ error: 'owner_verification_required' }, 403);

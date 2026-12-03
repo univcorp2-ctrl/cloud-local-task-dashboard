@@ -19,3 +19,7 @@ id = "108efeefffab4c4e987ea5d3c3024050"
 binding = "HIRO_DATA"
 database_name = "hiro-data"
 database_id = "d3e8b117-8e7f-409f-911b-894d53aa90ce"
+
+[[services]]
+binding = "REGISTRATION_MAILER"
+service = "tcc-owner-registration-mailer"
