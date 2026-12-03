@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { authHeaders, fmtJst, useOwnerToken } from './controlState';
 import './case-board.css';
 
@@ -56,6 +56,37 @@ export function requestLabel(a:Action) {
   if(a.action==='request_docs')return '送信成否未検証';
   return a.result||a.action||'未確認';
 }
+const PROPERTY_ROUTE='#cases/property/';
+const propertyHref=(id:string)=>PROPERTY_ROUTE+encodeURIComponent(id);
+const propertyFromHash=(hash:string):string|null=>{
+  if(!hash.startsWith(PROPERTY_ROUTE))return null;
+  try{
+    const segment=hash.slice(PROPERTY_ROUTE.length);
+    if(!segment||segment.includes('/'))return null;
+    const id=decodeURIComponent(segment);
+    return id.trim()&&id.length<=200?id:null;
+  }catch{return null;}
+};
+const hasCheckDate=(a:Action)=>Boolean(a.occurredAt&&Number.isFinite(Date.parse(a.occurredAt)));
+function inventoryLabel(a:Action) {
+  if(!['reply','docs_received','status_change'].includes(a.action)||!['email','imap'].includes(a.channel)||
+    !a.evidenceUrl?.startsWith('https://mail.google.com/')||!hasCheckDate(a))return null;
+  // Use existing action and result options. Optional explicit markers in the owner-only memo
+  // distinguish a seller report from a generic reply or a portal check.
+  const mark=a.note?.match(/^\[stock:(available|under_offer|sold|withdrawn)\]\s*$/m)?.[1];
+  switch(mark??(a.result==='sold'?'sold':'')){
+    case 'available': return '販売中';
+    case 'under_offer': return '競合買付あり・成約未確認';
+    case 'sold': return '成約済み';
+    case 'withdrawn': return '販売停止';
+    default:return null;
+  }
+}
+function listingLabel(a:Action) {
+  if(a.action!=='status_change'||!a.listingUrl||!hasCheckDate(a))return null;
+  if(a.result==='listing_ended')return '掲載終了';
+  return /^\[listing:active\]\s*$/m.test(a.note??'')?'掲載確認':null;
+}
 const labelClass=(label:string)=>/ブロック|エラー|停止|未割当|未接続|未検証/.test(label)?'cb-negative':/受領|完了|済/.test(label)?'cb-good':'cb-neutral';
 const age=(date:string|null|undefined)=>date?fmtJst(date):'未記録';
 const sortTask=(a:Task,b:Task)=>Number(isBlocked(b))-Number(isBlocked(a)) ||
@@ -70,7 +101,17 @@ export default function CaseBoard({onConnect}:{onConnect:()=>void}){
   const [filter,setFilter]=useState<Filters>('all');
   const [actor,setActor]=useState('all');
   const [query,setQuery]=useState('');
-  const [tab,setTab]=useState<'tasks'|'materials'|'pipeline'|'channels'>('tasks');
+  const [propertyTarget,setPropertyTarget]=useState<string|null>(()=>propertyFromHash(window.location.hash));
+  const [tab,setTab]=useState<'tasks'|'materials'|'pipeline'|'channels'>(()=>propertyFromHash(window.location.hash)?'materials':'tasks');
+  useEffect(()=>{
+    const onHashChange=()=>{
+      const id=propertyFromHash(window.location.hash);
+      setPropertyTarget(id);
+      if(id)setTab('materials');
+    };
+    window.addEventListener('hashchange',onHashChange);
+    return()=>window.removeEventListener('hashchange',onHashChange);
+  },[]);
   const [updated,setUpdated]=useState('');
   const [showCompleted,setShowCompleted]=useState(false);
   const [completionBusy,setCompletionBusy]=useState<string|null>(null);
@@ -127,9 +168,29 @@ export default function CaseBoard({onConnect}:{onConnect:()=>void}){
       const received=group.find(a=>a.action==='docs_received'||a.result==='docs_received');
       const sent=group.find(a=>a.action==='request_docs'&&['sent','form_sent'].includes(a.result));
       const error=group.find(a=>a.result==='error');
-      return {recent:group[0],label:received?'資料受領ログあり':sent?'請求記録あり・受領未照合':error?'請求・連絡エラー':'送信・受領未検証',evidence:received||sent||error||group[0]};
+      const stock=group.find(a=>inventoryLabel(a)!==null);
+      const adCheck=group.find(a=>listingLabel(a)!==null);
+      const listing=group.find(a=>a.listingUrl)?.listingUrl;
+      return {stock,adCheck,listing,recent:group[0],label:received?'資料受領ログあり':sent?'請求記録あり・受領未照合':error?'請求・連絡エラー':'送信・受領未検証',evidence:received||sent||error||group[0]};
     })
   },[actions]);
+  const selectedProperty=propertyTarget?requests.find(r=>r.recent.propertyId===propertyTarget):undefined;
+  const selectedPropertyId=selectedProperty?.recent.propertyId;
+  const previouslyOpenedProperty=useRef<string|null>(null);
+  useEffect(()=>{
+    if(tab!=='materials'||!propertyTarget)return;
+    if(previouslyOpenedProperty.current&&previouslyOpenedProperty.current!==propertyTarget){
+      const previous=document.getElementById(propertyHref(previouslyOpenedProperty.current));
+      if(previous instanceof HTMLDetailsElement)previous.open=false;
+      previouslyOpenedProperty.current=null;
+    }
+    if(!selectedPropertyId)return;
+    const selected=document.getElementById(propertyHref(selectedPropertyId));
+    if(!(selected instanceof HTMLDetailsElement))return;
+    selected.open=true;
+    previouslyOpenedProperty.current=selectedPropertyId;
+    selected.scrollIntoView?.({block:'start'});
+  },[tab,propertyTarget,selectedPropertyId]);
   const stats=[
     ['未完了タスク',tasks?String(all.length):'—','全カテゴリ'],
     ['本人がボール',tasks?String(all.filter(t=>ballOwner(t)==='Hiro').length):'—','あなたの対応待ち'],
@@ -184,12 +245,15 @@ export default function CaseBoard({onConnect}:{onConnect:()=>void}){
     </section>}
     {tab==='materials'&&<section className="cb-list">
       <div className="cb-section-head"><div><h3>物件仕入れ・資料請求の追跡</h3><p>property_idを軸に同一物件の送信・受領履歴をまとめます。Gmail等の実受信は別途照合が必要です。</p></div><a href={ACTION} target="_blank" rel="noreferrer">仕入れログ正本 ↗</a></div>
-      {flow?.actions.ok?requests.map(r=><details className="cb-case" key={r.recent.id}>
+      {propertyTarget&&flow?.actions.ok&&!selectedProperty&&<p className="cb-alert" role="status">この物件は取得済みの仕入れログから見つかりません。物件が販売終了したことを示すものではありません。</p>}
+      {flow?.actions.ok?requests.map(r=><details className="cb-case" key={r.recent.id} id={r.recent.propertyId?propertyHref(r.recent.propertyId):undefined}>
         <summary><span className="cb-case-title"><strong>{r.recent.title||r.recent.propertyId||'物件名未登録'}</strong><small>{r.recent.agency||'元付け未登録'} · {age(r.recent.occurredAt)}</small></span>
         <span className={'cb-chip '+labelClass(r.label)}>{r.label}</span></summary>
         <div className="cb-case-body"><p>最後の記録：{r.recent.action} ／ {r.recent.result||'結果未取得'} ／ {r.recent.channel||'媒体不明'}</p>
+        <p>販売状況：{r.stock?`${inventoryLabel(r.stock)}（${age(r.stock.occurredAt)}時点）`:'売主・仲介による確認なし'}</p>
+        <p>広告：{r.adCheck?`${age(r.adCheck.occurredAt)}に${listingLabel(r.adCheck)}`:'掲載確認日時は未記録'}。広告の掲載は在庫の確認ではありません。</p>
         <p>Drive保存先：{r.recent.driveFolder||'未記録（保存検証なし）'}</p>
-        <div className="cb-links"><a href={r.recent.url} target="_blank" rel="noreferrer">Notion原本 ↗</a>{r.evidence.evidenceUrl&&<a href={r.evidence.evidenceUrl} target="_blank" rel="noreferrer">メール証拠 ↗</a>}{r.recent.listingUrl&&<a href={r.recent.listingUrl} target="_blank" rel="noreferrer">物件掲載 ↗</a>}</div></div>
+        <div className="cb-links">{r.recent.propertyId&&<a href={propertyHref(r.recent.propertyId)}>この物件の個別リンク ↗</a>}<a href={r.recent.url} target="_blank" rel="noreferrer">Notion原本 ↗</a>{r.evidence.evidenceUrl&&<a href={r.evidence.evidenceUrl} target="_blank" rel="noreferrer">資料関連の証拠 ↗</a>}{r.stock?.evidenceUrl&&<a href={r.stock.evidenceUrl} target="_blank" rel="noreferrer">販売状況の証拠 ↗</a>}{r.listing&&<a href={r.listing} target="_blank" rel="noreferrer">元の掲載 ↗</a>}</div></div>
       </details>):<p className="cb-alert">仕入れアクションログ：{flow?.actions.error||'接続未完了。空欄は資料未着と同義ではありません。'}</p>}
       {flow?.actions.ok&&requests.length===0&&<p className="cb-empty">記録なし。実際の請求・受領状況は未確認です。</p>}
     </section>}

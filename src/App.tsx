@@ -74,7 +74,7 @@ function TaskRow({ task }: { task: ScheduledTask }) {
 }
 
 type Page = 'hub' | 'progress' | 'earn' | 'cases' | 'overview' | 'automation' | 'work' | 'development';
-const pageFromHash = (hash: string): Page => hash === '#hub' || hash === '' || hash === '#' ? 'hub' : hash === '#progress' ? 'progress' : hash.startsWith('#earn') ? 'earn' : hash === '#cases' ? 'cases' : hash === '#my-tasks' ? 'work' : hash === '#automation' ? 'automation' : hash === '#development' ? 'development' : 'overview';
+const pageFromHash = (hash: string): Page => hash === '#hub' || hash === '' || hash === '#' ? 'hub' : hash === '#progress' ? 'progress' : hash.startsWith('#earn') ? 'earn' : (hash === '#cases' || hash.startsWith('#cases/property/')) ? 'cases' : hash === '#my-tasks' ? 'work' : hash === '#automation' ? 'automation' : hash === '#development' ? 'development' : 'overview';
 const pageTitle: Record<Page, [string, string]> = {
   hub: ['タスク全体・進行中の物件', '誰が・何を・いつまでに。チェックで完了、✏️で進捗とAIへの指示。'],
   progress: ['進捗・フォロー', '返信の取りこぼし・今日のフォロー・AIごとの稼働を一画面で。'],
