@@ -67,7 +67,7 @@ const messages = {
   password_not_configured: 'パスワードが未設定です。初めて利用する場合は新規登録してください。',
   registration_unavailable: '登録を完了できませんでした。時間をおいて再試行してください。',
   login_unavailable: 'ログインできませんでした。時間をおいて再試行してください。',
-  too_many_attempts: '時間をおいて再試行してください。',
+  too_many_attempts: 'ログインの試行回数が上限に達しました。15分ほど待ってから再試行してください。',
 };
 function showRegister(open) {
   for (const id of ['login', 'status', 'show-register']) g(id).hidden = open;
@@ -166,13 +166,20 @@ g('change-email').onclick = () => {
 };
 g('login').onsubmit = async event => {
   event.preventDefault();
+  const button = g('login').querySelector('button');
+  if (button.disabled) return;
+  button.disabled = true;
+  g('status').textContent = 'ログインを確認中…';
   const password = g('password').value;
-  g('password').value = '';
   try {
     const result = await post('/api/password-login', {email: g('email').value, password});
-    if (result.ok) openDashboard();
+    if (result.ok) {
+      g('password').value = '';
+      openDashboard();
+    }
     else error(g('status'), result.data.error);
   } catch { error(g('status')); }
+  finally { button.disabled = false; }
 };
 g('register').onsubmit = event => {
   event.preventDefault();

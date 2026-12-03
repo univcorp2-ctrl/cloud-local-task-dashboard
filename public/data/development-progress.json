@@ -338,22 +338,22 @@
       "visibility": "public_alias_only"
     },
     {
-      "nextAction": "本人端末で確認メールを受け取り、登録後の在庫表示を確認",
-      "confidence": "Chrome とローカル Pages・D1 で新規登録、コード再利用拒否、再ログインを確認",
-      "lastActionResult": "URL貼り付け欄を廃止。直接登録、誤コード拒否、再送制限、登録後セッションの確認が完了",
-      "id": "property-dashboard-sign-in",
-      "title": "物件ダッシュボード｜メールとパスワードで新規登録",
-      "inspectedAt": "2026-12-03T07:23:36.3956039Z",
-      "priority": "P0",
+      "phase": "再ログインとセッション保持を検証",
+      "nextAction": "本人の端末で登録済みメールアドレスとパスワードを入力して利用再開",
+      "title": "物件ダッシュボード｜登録済みパスワードと長期ログイン",
       "links": [
         {
-          "label": "ログイン・新規登録",
+          "label": "ログイン",
           "url": "https://cloud-local-task-dashboard.pages.dev/api/private-kanashin?mode=inventory&bank=all"
         }
       ],
-      "executionStatus": "通常のログイン画面からメール送信・確認コード入力・登録へ進む方式を実装",
-      "progressPercent": 90,
-      "phase": "通常の登録フォームとメール確認を接続",
+      "executionStatus": "D1でログイン回数を管理し、新しいログインを最長365日保持",
+      "lastActionResult": "連続ログイン、Chromeの再起動、365日Cookie、明示ログアウト、回数制限を試験済み",
+      "confidence": "Chromeで登録済みアカウントの再ログインとブラウザ再起動後の認証を確認",
+      "priority": "P0",
+      "id": "property-dashboard-sign-in",
+      "inspectedAt": "2026-12-03T09:21:37.4516117Z",
+      "progressPercent": 95,
       "visibility": "public_alias_only"
     },
     {
@@ -6713,5 +6713,5 @@
     }
   ],
   "privateSummary": "非公開repoは詳細を公開サイトに配信せず、カテゴリ集計だけ掲載。詳細はNotion/DriveのPrivate台帳を参照",
-  "activeProjectsUpdatedAt": "2026-12-03T07:52:42.421909+00:00"
+  "activeProjectsUpdatedAt": "2026-12-03T09:21:37.592876+00:00"
 }

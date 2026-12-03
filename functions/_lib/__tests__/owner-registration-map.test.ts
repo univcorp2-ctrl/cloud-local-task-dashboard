@@ -11,9 +11,9 @@ const email='fixture@example.test',legacy='fixture-original-password',newPass='f
 function fixture(){
  const m=new Map<string,string>();
  const credentials=new Map<string,{salt:string;verifier:string}>();
- const db={prepare:()=>({bind:(owner:string,salt:string,verifier:string)=>({
-  first:async()=>credentials.get(owner)??null,
-  run:async()=>{credentials.set(owner,{salt,verifier})},
+ const db={prepare:(sql:string)=>({bind:(owner:string,salt:string,verifier:string)=>({
+  first:async()=>sql.includes('owner_password_login_attempts')?{attempts:1}:credentials.get(owner)??null,
+  run:async()=>{if(sql.includes('owner_password_credentials'))credentials.set(owner,{salt,verifier})},
  })})};
  const env={HIRO_DATA:db as unknown as D1Database,TCC_LOGIN_EMAIL:email,TCC_LOGIN_PASSWORD:legacy,TCC_ACCESS_TOKEN:'fixture-owner-authorization-123456789',TCC_AGENT_TOKEN:'fixture-agent-authorization-123456789',TCC_STATE:{get:async(k:string)=>m.get(k)??null,put:async(k:string,v:string)=>{m.set(k,v)},delete:async(k:string)=>{m.delete(k)}} as unknown as KVNamespace};
  return {env,m,credentials};
@@ -55,11 +55,12 @@ describe('owner verified self registration',()=>{
   let credential:{salt:string;verifier:string}|null=null;
   const db={
    prepare:(sql:string)=>({bind:(...args:unknown[])=>({sql,args,first:async()=>{
+    if(sql.includes('owner_password_login_attempts'))return {attempts:1};
     if(sql.includes('SELECT salt'))return credential;
     if(args[0]!==hash||!available)return null;
     if(sql.startsWith('DELETE'))available=false;
     return {valid:1};
-   }})}),
+   },run:async()=>({success:true})})}),
    batch:async([write]:{args:string[]}[])=>{
     if(failWrite)throw Error('credential write failed');
     const [,salt,verifier,tokenHash]=write.args;

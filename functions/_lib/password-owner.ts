@@ -7,7 +7,8 @@ export interface PasswordEnv {
  TCC_STATE?:KVNamespace; HIRO_DATA?:D1Database;
 }
 const REG_KEY='tcc:owner:registration:v1';
-const SESSION='__Host-tcc_password', ISS='tcc-email-owner', LIFE=30*86400;
+const SESSION='__Host-tcc_password', ISS='tcc-email-owner', LIFE=365*86400;
+const ATTEMPT_WINDOW=900;
 const enc=new TextEncoder();
 export const ownerEmail=(e:PasswordEnv)=>(e.TCC_LOGIN_EMAIL||e.GOOGLE_OWNER_EMAIL||'').trim().toLowerCase();
 export function passwordConfigurationIssues(e:PasswordEnv):string[]{
@@ -52,7 +53,8 @@ export async function passwordLoginAvailable(e:PasswordEnv){
  try{return Boolean(await registered(e))}catch{return false}
 }
 async function sessionResponse(e:PasswordEnv,c?:RegisteredCredential){
- const v=await new SignJWT({}).setProtectedHeader({alg:'HS256',typ:'JWT'}).setIssuer(ISS).setAudience('owner').setSubject(ownerEmail(e)).setIssuedAt().setExpirationTime(Math.floor(Date.now()/1000)+LIFE).sign(c?await registeredSessionKey(e,c):await sessionKey(e));
+ const now=Math.floor(Date.now()/1000);
+ const v=await new SignJWT({}).setProtectedHeader({alg:'HS256',typ:'JWT'}).setIssuer(ISS).setAudience('owner').setSubject(ownerEmail(e)).setIssuedAt(now).setExpirationTime(now+LIFE).sign(c?await registeredSessionKey(e,c):await sessionKey(e));
  const out=response(200,null,{'Set-Cookie':cookie((c?'r.':'')+v,LIFE)});
  if(c)out.headers.append('Set-Cookie','tcc_owner=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax');
  return out;
@@ -63,6 +65,29 @@ export async function passwordSessionValid(r:Request,e:PasswordEnv){
  try{const isRegistered=v.startsWith('r.'),c=isRegistered?await registered(e):null;if(isRegistered?!c:!passwordConfigured(e))return false;
  const p=(await jwtVerify(isRegistered?v.slice(2):v,isRegistered?await registeredSessionKey(e,c!):await sessionKey(e),{issuer:ISS,audience:'owner',algorithms:['HS256'],requiredClaims:['exp','iat','sub']})).payload;return p.sub===ownerEmail(e)}catch{return false}
 }
+async function reserveLoginAttempt(e:PasswordEnv,bucket:string){
+ if(e.HIRO_DATA){
+  const reserved=await e.HIRO_DATA.prepare(`INSERT INTO owner_password_login_attempts(fingerprint,attempts,expires_at)
+   VALUES (?,1,unixepoch()+?)
+   ON CONFLICT(fingerprint) DO UPDATE SET
+    attempts=CASE WHEN expires_at<=unixepoch() THEN 1 ELSE attempts+1 END,
+    expires_at=CASE WHEN expires_at<=unixepoch() THEN excluded.expires_at ELSE expires_at END
+   WHERE expires_at<=unixepoch() OR attempts<10
+   RETURNING attempts`).bind(bucket,ATTEMPT_WINDOW).first<{attempts:number}>();
+  return reserved!==null;
+ }
+ const attempts=Number(await e.TCC_STATE!.get(bucket)||'0');
+ if(!Number.isSafeInteger(attempts)||attempts>=10)return false;
+ await e.TCC_STATE!.put(bucket,String(attempts+1),{expirationTtl:ATTEMPT_WINDOW});
+ return true;
+}
+async function clearLoginAttempts(e:PasswordEnv,bucket:string){
+ // Authentication is already verified. A reset failure leaves the rate limit in place.
+ try{
+  if(e.HIRO_DATA)await e.HIRO_DATA.prepare('DELETE FROM owner_password_login_attempts WHERE fingerprint=?').bind(bucket).run();
+  else await e.TCC_STATE!.delete(bucket);
+ }catch{}
+}
 export async function passwordLogin(r:Request,e:PasswordEnv){
  const issues=passwordConfigurationIssues(e);
  if(issues.length&&!await passwordLoginAvailable(e)){console.warn('owner-login-config-check:'+issues.join(','));return response(503,'password_not_configured');}
@@ -72,21 +97,18 @@ export async function passwordLogin(r:Request,e:PasswordEnv){
  const fp=Array.from(await digest(ip),x=>x.toString(16).padStart(2,'0')).join('');
  const bucket='tcc:password:attempt:v1:'+fp;
  try{
-  const kv=e.TCC_STATE!;const attempts=Number(await kv.get(bucket)||'0');
-  if(!Number.isSafeInteger(attempts)||attempts>=10)return response(429,'too_many_attempts',{'Retry-After':'900'});
-  // KV is best-effort per-IP throttling, not an atomic global limit.
-  await kv.put(bucket,String(attempts+1),{expirationTtl:900});
+  if(!await reserveLoginAttempt(e,bucket))return response(429,'too_many_attempts',{'Retry-After':String(ATTEMPT_WINDOW)});
   let data:{email?:unknown;password?:unknown}={};
   try{const raw=await r.text();if(raw.length>1500)return response(400,'invalid_request');data=JSON.parse(raw)}catch{return response(400,'invalid_request')}
   const email=typeof data?.email==='string'?data.email.trim().toLowerCase():'', pass=typeof data?.password==='string'?data.password:'';
   if(email.length>254||pass.length>256)return response(403,'invalid_credentials');
   if(email!==ownerEmail(e))return response(403,'invalid_credentials');
   const validLegacy=passwordConfigured(e)&&await equal(pass,e.TCC_LOGIN_PASSWORD!);
-  if(validLegacy){await kv.delete(bucket);return await sessionResponse(e)}
+  if(validLegacy){await clearLoginAttempts(e,bucket);return await sessionResponse(e)}
   const c=await registered(e);
   const validRegistered=Boolean(c&&await equal(await verifier(e,pass,c.salt),c.verifier));
   if(!validRegistered)return response(403,'invalid_credentials');
-  await kv.delete(bucket);
+  await clearLoginAttempts(e,bucket);
   return await sessionResponse(e,c!);
  }catch{return response(503,'login_unavailable')}
 }

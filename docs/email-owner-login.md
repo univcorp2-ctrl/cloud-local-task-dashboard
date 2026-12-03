@@ -13,9 +13,12 @@ Registration opens the original dashboard view.
 - Registration, login and session validation read the credential from D1.
   Credentials previously registered in KV remain usable until replaced in D1.
   The separately configured encrypted Pages password remains supported.
-- Sessions use a signed Secure, HttpOnly cookie. Changing the registered
+- New sessions use a signed Secure, HttpOnly cookie with a maximum of 365 days.
+  Browser storage controls can shorten retention. Changing the registered
   password invalidates sessions issued against its previous verifier.
   Existing bearer tokens, pairing and scoped agent/MCP authorization are separate.
+- Production limits password attempts per IP fingerprint with atomic D1 updates.
+  Apply `owner-password-login-attempts-v1.sql` before deploying the login handler.
 
 Apply `owner-password-credentials-v1.sql` to the `HIRO_DATA` D1 database before
 deploying the registration code. Apply `owner-registration-invites-v1.sql` and
