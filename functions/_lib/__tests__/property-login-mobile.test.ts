@@ -17,6 +17,9 @@ const input=(id:string)=>el(id) as HTMLInputElement;
 describe('registration link mobile recovery',()=>{
  it('keeps the fragment across reload and enables the form',async()=>{
   await mount('#invite='+token);
+  expect(el('login').hidden).toBe(true);
+  expect(el('show-register').hidden).toBe(true);
+  expect(document.activeElement).toBe(el('reg-pass'));
   expect(el('register').hidden).toBe(false);
   expect(input('reg-submit').disabled).toBe(false);
   expect(input('reg-email').value).toBe('fixture@example.test');expect(input('reg-email').readOnly).toBe(true);
