@@ -1,10 +1,23 @@
 # Owner email/password login
-The property dashboard, bank selection, favorites and private datasets are unchanged. Google OAuth has been removed at the owner's request. Existing bearer tokens, pairing and scoped agent/MCP credentials are preserved.
-- The designated owner email is already configured in the Pages production GOOGLE_OWNER_EMAIL setting. TCC_LOGIN_EMAIL may override it only if explicitly authorized.
-- An authorized administrator must set TCC_LOGIN_PASSWORD in the Cloudflare Pages project's production Settings > Variables and Secrets as an encrypted secret. A unique randomly generated password of at least 16 characters is recommended, not required. A non-blank administrator-configured password is required; exact credential matching, origin checks, throttling, and signed sessions remain mandatory. Do not reuse the Google account password or put the secret in Git, Notion, Drive, or chat.
-- Until the secret is set, email/password login is disabled and anonymous access remains protected. No default password.
-- The encrypted password is compared using fixed-size SHA-256 digests, and a separate signed session cookie is derived using domain-separated HMAC with the existing server-side owner key; no raw owner token or password is returned. Password/owner-key rotation invalidates sessions. Session duration 30 days (browser policies may reduce it). Logout clears the cookie. Per-IP KV throttling is best effort, not an atomic global rate limit.
-- Verify login with the authorized account, repeat navigation, wrong credential rejection, all 114 archive cards and favorites, bank filters, scoped MCP and logout before declaring usable. Do not bypass a credential-setting safety stop.
 
-## Owner self-registration
-New registration accepts an existing owner session or a single-use administrator-issued email invitation, delivered only to the configured owner address. The invitation is random 256-bit, carried in the URL fragment, and only its SHA-256 digest is stored in D1. Atomic DELETE RETURNING consumes an unexpired invitation before password registration. No manual pairing code is shown on the property login screen. The owner email is enforced, and the password is stored as a salted, server-peppered PBKDF2 verifier. Existing environment credentials and agent permissions are preserved. Public anonymous owner registration is not permitted.
+Open the private property dashboard and sign in with the configured owner email.
+For first-time registration, open a current administrator-issued invitation.
+The verified invitation fills the owner email, and the owner sets their own
+password. After registration, the same browser opens the original dashboard view.
+
+- Invitations are single-use and expire. The URL fragment contains the random
+  token, and D1 stores only its SHA-256 digest.
+- A D1 batch writes the salted, server-peppered password verifier and consumes
+  the invitation in one transaction. A failed write leaves the invite usable.
+- Registration, login and session validation read the credential from D1.
+  Credentials previously registered in KV remain usable until replaced in D1.
+  The separately configured encrypted Pages password remains supported.
+- Sessions use a signed Secure, HttpOnly cookie. Changing the registered
+  password invalidates sessions issued against its previous verifier.
+  Existing bearer tokens, pairing and scoped agent/MCP authorization are separate.
+
+Apply `owner-password-credentials-v1.sql` to the `HIRO_DATA` D1 database before
+deploying the registration code. The existing `owner-registration-invites-v1.sql`
+schema is also required. Verify the invite, register with a test account in an
+isolated environment, check access immediately and after signing out and back in,
+and check that anonymous requests still cannot access inventory.

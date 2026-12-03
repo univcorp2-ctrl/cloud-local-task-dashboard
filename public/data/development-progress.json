@@ -319,6 +319,25 @@
       ]
     },
     {
+      "executionStatus": "招待とパスワード登録を単一トランザクションに統合",
+      "lastActionResult": "招待の再試行、二重送信、登録直後のセッション、再ログインの回帰テスト通過",
+      "title": "物件ダッシュボード｜メール認証の復旧",
+      "links": [
+        {
+          "label": "ログイン画面",
+          "url": "https://cloud-local-task-dashboard.pages.dev/api/private-kanashin?mode=inventory&bank=all"
+        }
+      ],
+      "priority": "P0",
+      "phase": "認証処理の復旧",
+      "progressPercent": 90,
+      "nextAction": "本人端末で登録またはログインを確認",
+      "id": "property-dashboard-sign-in",
+      "inspectedAt": "2026-12-03T07:03:27.5467341Z",
+      "confidence": "保存失敗時の再試行と登録直後の認証を回帰テストで確認",
+      "visibility": "public_alias_only"
+    },
+    {
       "id": "acquisition-workflow",
       "title": "仕入れ資料請求・受領・催促・アーカイブ連携",
       "priority": "P0",
@@ -6675,5 +6694,5 @@
     }
   ],
   "privateSummary": "非公開repoは詳細を公開サイトに配信せず、カテゴリ集計だけ掲載。詳細はNotion/DriveのPrivate台帳を参照",
-  "activeProjectsUpdatedAt": "2026-11-12T04:55:00Z"
+  "activeProjectsUpdatedAt": "2026-12-03T07:03:27.665145+00:00"
 }

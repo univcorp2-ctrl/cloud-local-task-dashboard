@@ -1,15 +1,15 @@
-/** Single-owner email/password sign-in. Password is configured only as a Pages encrypted secret.
+/** Single-owner email/password sign-in with registered credentials and legacy Pages configuration.
  * No plaintext password, owner token or session key is returned or logged.
  */
 import {SignJWT,jwtVerify} from 'jose';
 export interface PasswordEnv {
  TCC_LOGIN_EMAIL?:string; GOOGLE_OWNER_EMAIL?:string; TCC_LOGIN_PASSWORD?:string; TCC_ACCESS_TOKEN?:string;
- TCC_STATE?:KVNamespace;
+ TCC_STATE?:KVNamespace; HIRO_DATA?:D1Database;
 }
 const REG_KEY='tcc:owner:registration:v1';
 const SESSION='__Host-tcc_password', ISS='tcc-email-owner', LIFE=30*86400;
 const enc=new TextEncoder();
-const ownerEmail=(e:PasswordEnv)=>(e.TCC_LOGIN_EMAIL||e.GOOGLE_OWNER_EMAIL||'').trim().toLowerCase();
+export const ownerEmail=(e:PasswordEnv)=>(e.TCC_LOGIN_EMAIL||e.GOOGLE_OWNER_EMAIL||'').trim().toLowerCase();
 export function passwordConfigurationIssues(e:PasswordEnv):string[]{
  const issues:string[]=[];
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail(e)))issues.push('owner_email_invalid_or_missing');
@@ -30,8 +30,11 @@ type RegisteredCredential={salt:string;verifier:string};
 const hex=(a:Uint8Array)=>Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');
 const coreReady=(e:PasswordEnv)=>Boolean(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail(e))&&(e.TCC_ACCESS_TOKEN?.trim().length||0)>=24&&e.TCC_STATE);
 async function registered(e:PasswordEnv):Promise<RegisteredCredential|null>{
- const raw=await e.TCC_STATE?.get(REG_KEY);if(!raw)return null;
- const v=JSON.parse(raw);if(!/^[a-f0-9]{32}$/.test(v.salt)||!/^[a-f0-9]{64}$/.test(v.verifier))throw new Error('invalid_registration_record');
+ const current=await e.HIRO_DATA?.prepare('SELECT salt, verifier FROM owner_password_credentials WHERE email=?').bind(ownerEmail(e)).first<RegisteredCredential>();
+ const legacy=current?null:await e.TCC_STATE?.get(REG_KEY);
+ const v=current??(legacy?JSON.parse(legacy):null);
+ if(!v)return null;
+ if(!/^[a-f0-9]{32}$/.test(v.salt)||!/^[a-f0-9]{64}$/.test(v.verifier))throw new Error('invalid_registration_record');
  return v;
 }
 async function verifier(e:PasswordEnv,password:string,salt:string){
@@ -88,19 +91,29 @@ export async function passwordLogin(r:Request,e:PasswordEnv){
  }catch{return response(503,'login_unavailable')}
 }
 
-// Caller must prove owner authorization before invoking this function.
-export async function registerOwnerPassword(r:Request,e:PasswordEnv){
- if(!coreReady(e))return response(503,'registration_unavailable');
- if(r.headers.get('Origin')!==new URL(r.url).origin)return response(403,'origin_required');
- if(!r.headers.get('Content-Type')?.startsWith('application/json'))return response(415,'json_required');
+// Caller must prove owner authorization or pass the hash of the presented invite.
+export async function registerOwnerPassword(e:PasswordEnv,data:{email?:unknown;password?:unknown},inviteHash?:string){
+ const db=e.HIRO_DATA;
+ if(!coreReady(e)||!db)return response(503,'registration_unavailable');
+ const email=typeof data.email==='string'?data.email.trim().toLowerCase():'';
+ const pass=typeof data.password==='string'?data.password:'';
+ if(email!==ownerEmail(e))return response(403,'owner_email_required');
+ if(pass.length<8||pass.length>256||!pass.trim())return response(400,'password_length');
  try{
-  const raw=await r.text();if(raw.length>1500)return response(400,'invalid_request');
-  const data=JSON.parse(raw);const email=typeof data?.email==='string'?data.email.trim().toLowerCase():'',pass=typeof data?.password==='string'?data.password:'';
-  if(email!==ownerEmail(e))return response(403,'owner_email_required');
-  if(pass.length<8||pass.length>256||!pass.trim())return response(400,'password_length');
   const salt=hex(crypto.getRandomValues(new Uint8Array(16)));
   const c={salt,verifier:await verifier(e,pass,salt)};
-  await e.TCC_STATE!.put(REG_KEY,JSON.stringify(c));
-  return await sessionResponse(e,c);
+  const session=await sessionResponse(e,c);
+  const upsert='ON CONFLICT(email) DO UPDATE SET salt=excluded.salt, verifier=excluded.verifier';
+  if(inviteHash){
+   const now=Math.floor(Date.now()/1000);
+   const write=db.prepare(`INSERT INTO owner_password_credentials (email,salt,verifier)
+    SELECT ?,?,? FROM owner_registration_invites WHERE token_hash=? AND expires_at>? ${upsert}`).bind(email,salt,c.verifier,inviteHash,now);
+   const consume=db.prepare('DELETE FROM owner_registration_invites WHERE token_hash=? AND expires_at>?').bind(inviteHash,now);
+   const [saved]=await db.batch([write,consume]);
+   if(saved.meta.changes===0)return response(403,'invalid_or_expired_invite');
+  }else{
+   await db.prepare(`INSERT INTO owner_password_credentials (email,salt,verifier) VALUES (?,?,?) ${upsert}`).bind(email,salt,c.verifier).run();
+  }
+  return session;
  }catch{return response(503,'registration_unavailable')}
 }
