@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { authHeaders, fmtJst, useOwnerToken } from './controlState';
 import './case-board.css';
 
@@ -176,13 +176,21 @@ export default function CaseBoard({onConnect}:{onConnect:()=>void}){
   },[actions]);
   const selectedProperty=propertyTarget?requests.find(r=>r.recent.propertyId===propertyTarget):undefined;
   const selectedPropertyId=selectedProperty?.recent.propertyId;
+  const previouslyOpenedProperty=useRef<string|null>(null);
   useEffect(()=>{
-    if(tab!=='materials'||!selectedPropertyId)return;
+    if(tab!=='materials'||!propertyTarget)return;
+    if(previouslyOpenedProperty.current&&previouslyOpenedProperty.current!==propertyTarget){
+      const previous=document.getElementById(propertyHref(previouslyOpenedProperty.current));
+      if(previous instanceof HTMLDetailsElement)previous.open=false;
+      previouslyOpenedProperty.current=null;
+    }
+    if(!selectedPropertyId)return;
     const selected=document.getElementById(propertyHref(selectedPropertyId));
     if(!(selected instanceof HTMLDetailsElement))return;
     selected.open=true;
+    previouslyOpenedProperty.current=selectedPropertyId;
     selected.scrollIntoView?.({block:'start'});
-  },[tab,selectedPropertyId]);
+  },[tab,propertyTarget,selectedPropertyId]);
   const stats=[
     ['未完了タスク',tasks?String(all.length):'—','全カテゴリ'],
     ['本人がボール',tasks?String(all.filter(t=>ballOwner(t)==='Hiro').length):'—','あなたの対応待ち'],
