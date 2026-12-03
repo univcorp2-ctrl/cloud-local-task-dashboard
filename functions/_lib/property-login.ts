@@ -1,4 +1,35 @@
-export function propertyLoginPage(ready: boolean, ownerVerified = false): Response {
+const DASHBOARD_PATH='/api/private-kanashin';
+const FALLBACK=DASHBOARD_PATH+'?mode=inventory&bank=all';
+
+export function propertyLoginTarget(value: string | null): string {
+  if (!value?.startsWith(DASHBOARD_PATH)) return FALLBACK;
+  try {
+    const url=new URL(value,'https://dashboard.invalid');
+    if (url.origin!=='https://dashboard.invalid'||url.pathname!==DASHBOARD_PATH) return FALLBACK;
+    for (const key of ['fragment','register','login_error']) url.searchParams.delete(key);
+    return url.pathname+url.search;
+  } catch { return FALLBACK; }
+}
+
+const loginErrors: Record<string,string> = {
+  invalid_credentials: '登録したメールアドレスとパスワードを入力してください。',
+  invalid_request: 'メールアドレスとパスワードの入力を確認してください。',
+  password_not_configured: 'ログイン機能を利用できません。初回パスワード設定は「新規登録」から進めてください。',
+  too_many_attempts: 'ログインの試行回数が上限に達しました。15分ほど待ってから再試行してください。',
+  login_unavailable: 'ログイン処理に失敗しました。時間をおいて再試行してください。',
+  origin_required: '同じブラウザでログイン画面を開き直し、再試行してください。',
+};
+
+export function propertyLoginError(value: unknown): string {
+  return typeof value==='string'&&Object.hasOwn(loginErrors,value)?value:'login_unavailable';
+}
+
+export function propertyLoginPage(options: {ownerVerified?: boolean; requestUrl?: URL} = {}): Response {
+  const {ownerVerified=false,requestUrl}=options;
+  const returnTo=propertyLoginTarget(requestUrl?requestUrl.pathname+requestUrl.search:null);
+  const safeTarget=returnTo.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const errorCode=requestUrl?.searchParams.get('login_error');
+  const loginStatus=errorCode?loginErrors[propertyLoginError(errorCode)]:'';
   const html = `<!doctype html>
 <html lang="ja">
 <head>
@@ -20,14 +51,15 @@ button:disabled{opacity:.5}
 </head>
 <body><main><section>
 <h1>物件ダッシュボード</h1>
-<form id="login">
+<form id="login" method="post" action="/api/password-login" novalidate>
+  <input type="hidden" name="returnTo" value="${safeTarget}">
   <label for="email">メールアドレス</label>
-  <input id="email" type="email" inputmode="email" autocapitalize="none" autocomplete="username" required>
+  <input id="email" name="email" type="email" inputmode="email" autocapitalize="none" autocomplete="username" required>
   <label for="password">パスワード</label>
-  <input id="password" type="password" autocomplete="current-password" required>
-  <button${ready ? '' : ' disabled'}>ログイン</button>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button type="submit">ログイン</button>
 </form>
-<p id="status" role="status">${ready ? '' : '初回パスワード設定は「新規登録」から進めてください。'}</p>
+<p id="status" role="status">${loginStatus}</p>
 <button type="button" id="show-register" class="secondary">新規登録</button>
 <form id="register"${ownerVerified ? '' : ' hidden'}>
   <h2>新規登録</h2>
@@ -164,23 +196,6 @@ g('change-email').onclick = () => {
   g('reg-status').textContent = '';
   showRegister(true);
 };
-g('login').onsubmit = async event => {
-  event.preventDefault();
-  const button = g('login').querySelector('button');
-  if (button.disabled) return;
-  button.disabled = true;
-  g('status').textContent = 'ログインを確認中…';
-  const password = g('password').value;
-  try {
-    const result = await post('/api/password-login', {email: g('email').value, password});
-    if (result.ok) {
-      g('password').value = '';
-      openDashboard();
-    }
-    else error(g('status'), result.data.error);
-  } catch { error(g('status')); }
-  finally { button.disabled = false; }
-};
 g('register').onsubmit = event => {
   event.preventDefault();
   const email = g('reg-email').value;
@@ -210,15 +225,15 @@ if (verifiedOwner) showRegister(true);
 else if (/^[a-f0-9]{64}$/.test(invite)) void checkInvite();
 </script></body></html>`;
   return new Response(html, {
-    status: 401,
+    status: 200,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',
-      'Referrer-Policy': 'no-referrer',
+      'Referrer-Policy': 'same-origin',
       'X-Robots-Tag': 'noindex, nofollow, noarchive',
-      'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     },
   });
 }

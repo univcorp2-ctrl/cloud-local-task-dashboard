@@ -1,6 +1,8 @@
 # Owner email/password login
 
 Open the private property dashboard and sign in with the configured owner email.
+The login button submits a browser form and works with JavaScript disabled.
+An unsuccessful attempt returns to the login screen with an error message.
 For first-time registration, select 新規登録 on the login page, enter the owner
 email and a new password, then enter the eight-digit code delivered by email.
 Registration opens the original dashboard view.

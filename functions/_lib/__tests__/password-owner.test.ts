@@ -25,7 +25,7 @@ describe('email/password owner login',()=>{
   expect((await passwordLogin(request(e.GOOGLE_OWNER_EMAIL,e.TCC_LOGIN_PASSWORD,'https://evil.example'),e)).status).toBe(403);
   expect((await passwordLogin(request('other@example.com',e.TCC_LOGIN_PASSWORD),e)).status).toBe(403);
   expect((await passwordLogin(request(e.GOOGLE_OWNER_EMAIL,'wrong'),e)).status).toBe(403);
-  expect(await propertyLoginPage(false).text()).toContain('初回パスワード設定');
+  expect(await propertyLoginPage({requestUrl:new URL(origin+'/api/private-kanashin?login_error=password_not_configured')}).text()).toContain('初回パスワード設定');
  });
  it('reports only non-secret readiness reason codes',()=>{
   const e=fixture();

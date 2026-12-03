@@ -7,7 +7,7 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
 async function mount(hash=''){
  vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({email:'fixture@example.test'})})));
  history.replaceState(null,'',path+hash);
- const html=await propertyLoginPage(true).text();
+ const html=await propertyLoginPage().text();
  document.body.innerHTML=new DOMParser().parseFromString(html,'text/html').body.innerHTML;
  new Function(html.match(/<script>([\s\S]+)<\/script>/)![1])();
  await wait();

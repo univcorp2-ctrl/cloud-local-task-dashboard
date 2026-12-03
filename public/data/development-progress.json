@@ -338,22 +338,22 @@
       "visibility": "public_alias_only"
     },
     {
-      "phase": "再ログインとセッション保持を検証",
-      "nextAction": "本人の端末で登録済みメールアドレスとパスワードを入力して利用再開",
-      "title": "物件ダッシュボード｜登録済みパスワードと長期ログイン",
+      "id": "property-dashboard-sign-in",
       "links": [
         {
           "label": "ログイン",
           "url": "https://cloud-local-task-dashboard.pages.dev/api/private-kanashin?mode=inventory&bank=all"
         }
       ],
-      "executionStatus": "D1でログイン回数を管理し、新しいログインを最長365日保持",
-      "lastActionResult": "連続ログイン、Chromeの再起動、365日Cookie、明示ログアウト、回数制限を試験済み",
-      "confidence": "Chromeで登録済みアカウントの再ログインとブラウザ再起動後の認証を確認",
+      "phase": "ログイン画面の互換性を検証",
+      "lastActionResult": "ログインボタンからの送信、失敗理由の表示、成功後のアクセスを試験済み",
       "priority": "P0",
-      "id": "property-dashboard-sign-in",
-      "inspectedAt": "2026-12-03T09:21:37.4516117Z",
+      "nextAction": "本人の端末で登録済みメールアドレスとパスワードで利用再開",
+      "inspectedAt": "2026-12-03T09:26:33.6597589Z",
+      "confidence": "モバイル画面相当のChromeでJavaScript有効・無効の両方を検証",
+      "executionStatus": "標準フォームでログインし、新しいセッションを最長365日保持",
       "progressPercent": 95,
+      "title": "物件ダッシュボード｜ログインボタンと長期ログイン",
       "visibility": "public_alias_only"
     },
     {
@@ -6713,5 +6713,5 @@
     }
   ],
   "privateSummary": "非公開repoは詳細を公開サイトに配信せず、カテゴリ集計だけ掲載。詳細はNotion/DriveのPrivate台帳を参照",
-  "activeProjectsUpdatedAt": "2026-12-03T09:21:37.592876+00:00"
+  "activeProjectsUpdatedAt": "2026-12-03T09:26:33.802178+00:00"
 }
