@@ -26,7 +26,7 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
   const requestId=crypto.randomUUID();
   const write=await env.HIRO_DATA.prepare("INSERT OR IGNORE INTO property_detail_requests(request_id,canonical_id,source_id,source) VALUES(?,?,?,?)").bind(requestId,key,id,source).all();
   if(!write.success)return jsonResponse({error:'queue_write_failed'},503);
-  const saved=await env.HIRO_DATA.prepare("SELECT request_id,status FROM property_detail_requests WHERE canonical_id=? AND status IN ('queued','running','awaiting_reply','hold') ORDER BY created_at DESC LIMIT 1").bind(key).all<{request_id:string;status:string}>();
+  const saved=await env.HIRO_DATA.prepare("SELECT request_id,status FROM property_detail_requests WHERE canonical_id=? AND status IN ('queued','running','awaiting_reply') ORDER BY created_at DESC,rowid DESC LIMIT 1").bind(key).all<{request_id:string;status:string}>();
   if(!saved.success||!saved.results?.[0])return jsonResponse({error:'queue_readback_failed'},503);
   return jsonResponse({requestId:saved.results[0].request_id,status:saved.results[0].status,duplicate:saved.results[0].request_id!==requestId},202);
  }catch{return jsonResponse({error:'queue_unavailable'},503)}
@@ -40,7 +40,7 @@ export const onRequestGet:PagesFunction<Env>=async({request,env})=>{
  if(!key||key.length>256)return jsonResponse({error:'invalid_identity'},400);
  try{
   const [r, health]=await Promise.all([
-   env.HIRO_DATA.prepare("SELECT request_id,status,created_at,updated_at,lease_until,evidence_json FROM property_detail_requests WHERE canonical_id=? ORDER BY created_at DESC,request_id DESC LIMIT 1").bind(key).all<Record<string,unknown>>(),
+   env.HIRO_DATA.prepare("SELECT request_id,status,created_at,updated_at,lease_until,evidence_json FROM property_detail_requests WHERE canonical_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1").bind(key).all<Record<string,unknown>>(),
    env.HIRO_DATA.prepare("SELECT updated_at,state,updated_at>=datetime('now',CASE WHEN state='running' THEN '-6 minutes' ELSE '-3 minutes' END) AS online FROM property_detail_worker_health WHERE id=1").first<{updated_at:string;state:string;online:number}>(),
   ]);
   if(!r.success)return jsonResponse({error:'read_failed'},503);
