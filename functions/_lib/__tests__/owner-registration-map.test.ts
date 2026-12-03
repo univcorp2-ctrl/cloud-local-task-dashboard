@@ -45,12 +45,17 @@ describe('owner verified self registration',()=>{
  it('allows only a valid unused email invite, rejects replay and other email',async()=>{
   const {env}=fixture();const invite='a'.repeat(64);let available=true;
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(invite))),x=>x.toString(16).padStart(2,'0')).join('');
-  const db={prepare:(sql:string)=>({bind:(h:string,now:number)=>({first:async()=>{if(!sql.includes('DELETE')||h!==hash||!available||now<=0)return null;available=false;return {token_hash:h}}})})};
+  const db={prepare:(sql:string)=>({bind:(h:string,now:number)=>({first:async()=>{if(h!==hash||!available||now<=0)return null;if(sql.includes('SELECT'))return {valid:1};if(!sql.includes('DELETE'))return null;available=false;return {token_hash:h}}})})};
   const run=(i:string,mail=email)=>register({request:req('/api/password-register',{email:mail,password:newPass,invite:i}),env:{...env,HIRO_DATA:db}} as never);
+  const verify=(i:string)=>register({request:req('/api/password-register',{action:'verify',invite:i}),env:{...env,HIRO_DATA:db}} as never);
+  expect((await verify('b'.repeat(64))).status).toBe(403);
+  const checked=await verify(invite);expect(checked.status).toBe(200);expect(await checked.json()).toEqual({ok:true,email});
+  expect(available).toBe(true);
   expect((await run(invite,'other@example.test')).status).toBe(403);
   expect((await run('b'.repeat(64))).status).toBe(403);
   expect((await run(invite)).status).toBe(200);
   expect((await run(invite)).status).toBe(403);
+  expect((await verify(invite)).status).toBe(403);
   expect((await passwordLogin(req('/api/password-login',{email,password:newPass}),env)).status).toBe(200);
  });
  it('offers registration without revealing secrets or requiring a code when already verified',async()=>{
