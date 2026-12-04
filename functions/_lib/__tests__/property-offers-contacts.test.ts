@@ -2,6 +2,7 @@ import {describe,expect,it} from 'vitest';
 import {unzipSync,strFromU8} from 'fflate';
 import {onRequestGet as exportGet} from '../../api/property-export';
 import {onRequestGet as offersGet,onRequestPost as offersPost} from '../../api/property-offers';
+import {onRequestPost as kanashinMcpPost} from '../../api/kanashin-mcp';
 import {renderUnified} from '../unified-property-render';
 
 function mockDb(tables:{favorites?:unknown[];properties?:unknown[];offers?:unknown[];relays?:unknown[]}){
@@ -120,5 +121,42 @@ describe('property offers and motozuke contact export',()=>{
   expect(xml).toContain('東宝ハウス立川');
   expect(xml).toContain('042-524-8896');
   expect(xml).toContain('owner_requested');
+ });
+
+ it('exposes read-only favorites, offers, and evidence tools on existing kanashin-mcp',async()=>{
+  const token='fixture-kanashin-mcp-token-at-least-32-chars';
+  const db=mockDb({
+   favorites:[{favorite_key:'ad:https://example.test/1',source_id:'terass_house:1',source:'property',label:'テスト戸建',selected:1,document_request_status:'hold',relay_status:'relayed_to_ai'}],
+   offers:[{offer_id:'offer:1',canonical_id:'ad:https://example.test/1',label:'テスト戸建',offer_price_man:600,status:'owner_requested'}],
+   relays:[{relay_id:'favorite_doc_request:1',kind:'favorite_doc_request',canonical_id:'ad:https://example.test/1',status:'relayed_to_ai'}],
+  });
+  const env={KANASHIN_MCP_TOKEN:token,TCC_STATE:{},HIRO_DATA:db};
+  const rpcCall=(body:unknown,auth=true)=>kanashinMcpPost({
+   request:new Request('https://cloud-local-task-dashboard.pages.dev/api/kanashin-mcp',{
+    method:'POST',
+    headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+token}:{})},
+    body:JSON.stringify(body),
+   }),
+   env,
+  } as never);
+
+  const unauth=await rpcCall({jsonrpc:'2.0',id:0,method:'tools/list'},false);
+  expect(unauth.status).toBe(401);
+
+  const listRes=await rpcCall({jsonrpc:'2.0',id:1,method:'tools/list'});
+  expect(listRes.status).toBe(200);
+  const listed=await listRes.json() as {result:{tools:{name:string}[]}};
+  const names=listed.result.tools.map(t=>t.name);
+  expect(names).toContain('property_favorites_list');
+  expect(names).toContain('property_offers_list');
+  expect(names).toContain('property_evidence_list');
+
+  const favRes=await rpcCall({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'property_favorites_list',arguments:{limit:10}}});
+  const favData=await favRes.json() as {result:{content:{text:string}[]}};
+  expect(favData.result.content[0].text).toContain('テスト戸建');
+
+  const offRes=await rpcCall({jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'property_offers_list',arguments:{limit:10}}});
+  const offData=await offRes.json() as {result:{content:{text:string}[]}};
+  expect(offData.result.content[0].text).toContain('owner_requested');
  });
 });

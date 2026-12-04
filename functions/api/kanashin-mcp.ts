@@ -6,7 +6,7 @@ const UTOOLS=[
 {name:'property_identity_get',description:'Read source rows for an exact canonical ID. Evidence conflicts remain separate; no fuzzy merge.',inputSchema:{type:'object',properties:{canonicalId:{type:'string'}},required:['canonicalId'],additionalProperties:false}},
 {name:'property_identity_status',description:'Current identity coverage and unresolved counts. Exact ad keys are not verified physical parcels.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
 {name:'property_observe',description:'Save a new evidence-backed AI observation into shared D1 properties; atomically journal operation and verify readback. Not a decision, recommendation, bank approval or overwrite of Notion/source rows. Stable recordKey provider:listingID; use same across AIs. First expectedRowHash empty, later exact row_hash. Source URL and offset-aware observation timestamp required. Numeric units: 万円, %, m2, years. Never use invented values.',inputSchema:{type:'object',properties:{operationId:{type:'string'},recordKey:{type:'string'},agent:{type:'string'},sourceUrl:{type:'string'},observedAt:{type:'string'},expectedRowHash:{type:'string'},patch:{type:'object',description:'name,address,pref,city,town,station,line,walk_min,genre,price_man,gross_yield,rent_year_man,structure,built_year,land_m2,building_m2,units,road_width_m,road_type,frontage_m,rebuild_ok,hazard,listed_date,status. Required name,address,price_man on create. Omit unknowns.'},evidenceNote:{type:'string'}},required:['operationId','recordKey','agent','sourceUrl','observedAt','expectedRowHash','patch'],additionalProperties:false}},
-{name:'property_search',description:'Search shared D1 dashboard. ranked=current scored generation; new=recent ingests; inventory=all sources; review=Notion candidates. Page returns compact 25 rows max; no AI inference.',inputSchema:{type:'object',properties:{mode:{type:'string',enum:['ranked','new','inventory','review']},bank:{type:'string'},area:{type:'string'},source:{type:'string'},genre:{type:'string'},structure:{type:'string'},q:{type:'string'},sort:{type:'string'},page:{type:'integer',minimum:1},limit:{type:'integer',minimum:1,maximum:25}},additionalProperties:false}},{name:'property_get',description:'Read exact source property ID or ranking ID. Do not fuzzy-merge or overwrite master.',inputSchema:{type:'object',properties:{id:{type:'string'},source:{type:'string'}},required:['id','source'],additionalProperties:false}},{name:'property_sources',description:'D1 per-source row counts, new today and last seen.',inputSchema:{type:'object',properties:{},additionalProperties:false}}];
+{name:'property_search',description:'Search shared D1 dashboard. ranked=current scored generation; new=recent ingests; inventory=all sources; review=Notion candidates. Page returns compact 25 rows max; no AI inference. Search results are NOT document-request or send proof.',inputSchema:{type:'object',properties:{mode:{type:'string',enum:['ranked','new','inventory','review']},bank:{type:'string'},area:{type:'string'},source:{type:'string'},genre:{type:'string'},structure:{type:'string'},q:{type:'string'},sort:{type:'string'},maxPrice:{type:'number',minimum:1},minYield:{type:'number',minimum:0.01},maxWalk:{type:'integer',minimum:1},rebuild:{type:'string',enum:['yes','verified','hold']},page:{type:'integer',minimum:1},limit:{type:'integer',minimum:1,maximum:25}},additionalProperties:false}},{name:'property_get',description:'Read exact source property ID or ranking ID. Do not fuzzy-merge or overwrite master.',inputSchema:{type:'object',properties:{id:{type:'string'},source:{type:'string'}},required:['id','source'],additionalProperties:false}},{name:'property_sources',description:'D1 per-source row counts, new today and last seen.',inputSchema:{type:'object',properties:{},additionalProperties:false}},{name:'property_favorites_list',description:'Read owner-selected favorites with document-request status, automated relay queue (TERASS/REINS/motozuke/G1 summary), and purchase offer status. Read-only; verify actual sends/receipts against send_log, Gmail originals, and Notion reconciliation ledger.',inputSchema:{type:'object',properties:{selectedOnly:{type:'boolean'},limit:{type:'integer',minimum:1,maximum:100}},additionalProperties:false}},{name:'property_offers_list',description:'Read owner purchase offers (property_purchase_offers) and automated relay queue (property_relay_queue). Read-only.',inputSchema:{type:'object',properties:{status:{type:'string'},limit:{type:'integer',minimum:1,maximum:100}},additionalProperties:false}},{name:'property_evidence_list',description:'Read D1 send_log records and latest property_detail_requests evidence for an exact canonicalId or sourceUrl. Separate from listing search; does not replace 5-account Gmail original verification.',inputSchema:{type:'object',properties:{canonicalId:{type:'string'},sourceUrl:{type:'string'}},additionalProperties:false}}];
 interface Env extends AuthEnv { TCC_STATE?: KVNamespace; HIRO_DATA?: D1Database; KANASHIN_MCP_TOKEN?: string }
 async function allowed(request:Request,env:Env){
  const bearer=request.headers.get('Authorization')??'';
@@ -45,11 +45,57 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
   else if(params.name==='property_sources')result=await sourceStats(env.HIRO_DATA);
   else if(params.name==='property_get')result=await liveGet(env.HIRO_DATA,String(a.id??''),String(a.source??''));
   else if(params.name==='property_search'){
-    const u=new URL('https://local.invalid/');for(const k of ['mode','bank','area','source','genre','structure','q','sort','page'])if(a[k]!=null)u.searchParams.set(k,String(a[k]));
+    const u=new URL('https://local.invalid/');for(const k of ['mode','bank','area','source','genre','structure','q','sort','maxPrice','minYield','maxWalk','rebuild','page'])if(a[k]!=null)u.searchParams.set(k,String(a[k]));
     const f=searchParams(u.href);if(f.mode==='archive')throw Error('invalid_mode');
     const limit=Math.max(1,Math.min(25,Math.trunc(Number(a.limit??10))||10));
     const d=await liveSearch(env.HIRO_DATA,f,limit);
     result={...d,rows:d.rows.map(({raw_json:_raw,...r})=>r)};
+  }else if(params.name==='property_favorites_list'){
+    const limit=Math.max(1,Math.min(100,Math.trunc(Number(a.limit??50))||50));
+    const where=a.selectedOnly===false?'':'WHERE f.selected=1 ';
+    const r=await env.HIRO_DATA.prepare(
+     `SELECT f.favorite_key,f.source_id,f.source,f.label,f.selected,f.updated_at,
+             d.status AS document_request_status,d.note AS document_request_note,
+             q.status AS relay_status,q.motozuke_json,q.g1_summary,q.reins_drive_summary,q.notion_board_url,
+             o.status AS offer_status,o.offer_price_man,o.financing,o.relay_note AS offer_note
+      FROM property_favorites f
+      LEFT JOIN property_favorite_document_requests d ON d.favorite_key=f.favorite_key
+      LEFT JOIN property_relay_queue q ON q.canonical_id=f.favorite_key AND q.kind='favorite_doc_request'
+      LEFT JOIN property_purchase_offers o ON o.canonical_id=f.favorite_key
+      ${where}ORDER BY f.selected DESC,f.updated_at DESC LIMIT ?`
+    ).bind(limit).all();
+    if(!r.success)throw Error('query_failed');
+    result={rows:r.results??[],note:'Read-only D1 state; verify actual send/receipt against send_log, Gmail originals, and Notion ledger.'};
+  }else if(params.name==='property_offers_list'){
+    const limit=Math.max(1,Math.min(100,Math.trunc(Number(a.limit??50))||50));
+    const st=typeof a.status==='string'&&a.status.trim()?a.status.trim():'';
+    const [offers,relays]=await Promise.all([
+     st
+      ? env.HIRO_DATA.prepare('SELECT * FROM property_purchase_offers WHERE status=? ORDER BY updated_at DESC LIMIT ?').bind(st,limit).all()
+      : env.HIRO_DATA.prepare('SELECT * FROM property_purchase_offers ORDER BY updated_at DESC LIMIT ?').bind(limit).all(),
+     env.HIRO_DATA.prepare('SELECT relay_id,kind,canonical_id,source_id,label,status,motozuke_json,g1_summary,reins_drive_summary,notion_board_url,updated_at FROM property_relay_queue ORDER BY updated_at DESC LIMIT ?').bind(limit).all(),
+    ]);
+    if(!offers.success||!relays.success)throw Error('query_failed');
+    result={offers:offers.results??[],relays:relays.results??[]};
+  }else if(params.name==='property_evidence_list'){
+    const cid=String(a.canonicalId??'').trim(),url=String(a.sourceUrl??'').trim();
+    if(!cid&&!url)throw Error('canonical_or_url_required');
+    const urls:string[]=url?[url]:[];
+    if(cid){
+     const idRows=await identityGet(env.HIRO_DATA,cid);
+     for(const row of (idRows.rows??[]) as Record<string,unknown>[])if(typeof row.source_url==='string'&&row.source_url)urls.push(row.source_url);
+    }
+    const uniq=[...new Set(urls)].slice(0,40);
+    const [logs,detail]=await Promise.all([
+     uniq.length
+      ? env.HIRO_DATA.prepare('SELECT record_id,source,source_id,source_url,channel,direction,result,COALESCE(event_at,sent_at,updated_at) AS at,counterpart,evidence_kind,thread_ref,notion_page,next_follow FROM send_log WHERE source_url IN ('+uniq.map(()=>'?').join(',')+') ORDER BY COALESCE(event_at,sent_at,updated_at) DESC LIMIT 50').bind(...uniq).all()
+      : Promise.resolve({success:true,results:[]}),
+     cid
+      ? env.HIRO_DATA.prepare('SELECT request_id,status,created_at,updated_at,evidence_json FROM property_detail_requests WHERE canonical_id=? ORDER BY created_at DESC LIMIT 5').bind(cid).all()
+      : Promise.resolve({success:true,results:[]}),
+    ]);
+    if(!logs.success||!detail.success)throw Error('query_failed');
+    result={matchedUrls:uniq,sendLog:logs.results??[],detailRequests:detail.results??[],note:'D1 send_log & detail requests only; always verify 5-account Gmail originals before sending.'};
   }else result=await kcall(env.TCC_STATE,d1Store(env.HIRO_DATA),params.name,a);
   return rpc(id,{content:[{type:'text',text:JSON.stringify(result)}]});
  }catch(e){const msg=e instanceof Error&&/^[a-z0-9_]+$/.test(e.message)?e.message:'operation_failed';return rpc(id,{content:[{type:'text',text:JSON.stringify({error:msg})}],isError:true})}
