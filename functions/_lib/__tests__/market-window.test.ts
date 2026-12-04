@@ -1,4 +1,5 @@
-import { DatabaseSync } from 'node:sqlite';
+// @vitest-environment node
+const {DatabaseSync}=process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
 import {describe,expect,it,vi} from 'vitest';
 import {JSDOM} from 'jsdom';
 import {estimateDemand,marketPriceSample,marketVolumes,marketWindow} from '../market-window';
@@ -23,7 +24,7 @@ describe('private market dashboard',()=>{
   const sale=sqlite.prepare('INSERT INTO comps VALUES(?,?,?,?,?,?,?,?)');
   sale.run('historical','reins','sold',t.pref,t.city,t.town,'house','2026-05-09');
   sale.run('ad','reins','listing',t.pref,t.city,t.town,'house','2026-11-03');
-  const d1={prepare:(q:string)=>({bind:(...a:Parameters<ReturnType<DatabaseSync['prepare']>['all']>)=>({all:async()=>({success:true,results:sqlite.prepare(q).all(...a)})})})} as unknown as D1Database;
+  const d1={prepare:(q:string)=>({bind:(...a:Parameters<ReturnType<InstanceType<typeof DatabaseSync>['prepare']>['all']>)=>({all:async()=>({success:true,results:sqlite.prepare(q).all(...a)})})})} as unknown as D1Database;
   const r=await marketVolumes(d1,t,['戸建て'],'house',asOf);
   expect(r.supply).toMatchObject({active_seen:2,published_new:1,first_observed_no_publish_date:1,observed_ads:4});
   expect(r.demand).toMatchObject({confirmed_sold:null,ended_observed:1,ended_unconfirmed:null,estimated:null,latest_city_sale:'2026-05-09'});
