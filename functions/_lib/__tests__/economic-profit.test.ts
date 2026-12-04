@@ -25,7 +25,11 @@ describe('economic profit',()=>{
  expect(renderPropertyCards(f,rows)).toContain('data-economic-profit');
  expect(renderUnified(f,{total:1,rows,limit:25},[])).toContain('calculateEconomicProfitClient');
  document.body.innerHTML=renderEconomicProfit();
+ expect(document.querySelector('[data-profit-input]')).toBeNull();
  new Function('document',economicProfitScript)(document);
+ const panel=document.querySelector<HTMLDetailsElement>('[data-profit-lazy]')!;
+ panel.open=true;panel.dispatchEvent(new Event('toggle'));
+ expect(panel.querySelectorAll('[data-profit-input]')).toHaveLength(11);
  for(const [key,value] of Object.entries({cf:40,principal:20,value0:500,value1:450})){
  const input=document.querySelector<HTMLInputElement>('[data-profit-input="'+key+'"]')!;input.value=String(value);input.dispatchEvent(new Event('input',{bubbles:true}));
  }

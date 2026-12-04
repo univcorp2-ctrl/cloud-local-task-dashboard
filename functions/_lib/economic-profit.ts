@@ -20,13 +20,14 @@ export function calculateEconomicProfit(x:Record<string,unknown>){
 }
 const money=(v:number|null)=>v===null?'調査中':v.toLocaleString('ja-JP',{maximumFractionDigits:2})+'万円';
 const metrics=[['economic','年間経済的利益'],['liquid','年間換金ベース利益'],['net0','今売る税後手取'],['net1','1年後の売却手取'],['delta','年間時価変動'],['book','会計上の税引後利益'],['holdReturn','保有継続リターン（税後換金資本比）']] as const;
-export function renderEconomicProfit(row:Row={}){
+export function renderEconomicProfit(row:Row={},expanded=false){
  const raw=row.economic_profit;
  const x=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw as Row:{};
  const liq=['A','B','C'].includes(String(x.liquidity))?String(x.liquidity):'調査中';
  let evidence='';try{const u=new URL(String(x.evidence_url));if(u.protocol==='https:'&&!u.username&&!u.password)evidence='<a href="'+esc(u.href)+'" target="_blank" rel="noopener noreferrer">算定根拠</a>'}catch{}
  // A saved figure is not a verified figure unless it has provenance, date and review status.
  const verified=!!evidence&&x.review_status==='verified'&&typeof x.as_of==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x.as_of);
+ if(!verified&&!expanded)return '<details data-economic-profit data-profit-lazy><summary>純資産増加・保有／売却分析（未確認）</summary></details>';
  const r=calculateEconomicProfit(verified?x:{});
  const stat=verified?'根拠付き保存値（将来価格は予測）':'必要データ未確認・実績値なし';
  const kpis='<div class="kpis">'+metrics.map(([key,label])=>'<div><span>'+esc(label)+'</span><b data-profit-result="'+key+'">'+(key==='holdReturn'?(r.holdReturn===null?'調査中':r.holdReturn.toFixed(2)+'%'):money(r[key]))+'</b></div>').join('')+'</div>';
@@ -35,6 +36,10 @@ export function renderEconomicProfit(row:Row={}){
 }
 // Delegate to document so pagination and dynamically loaded favorite cards work.
 export const economicProfitClientScript=String.raw`
+document.addEventListener('toggle',event=>{
+ const panel=event.target;if(!panel.matches?.('[data-profit-lazy]')||!panel.open)return;
+ panel.removeAttribute('data-profit-lazy');panel.innerHTML=economicProfitBlankContent;
+},true);
 document.addEventListener('input',event=>{
  const field=event.target;if(!field.matches?.('[data-profit-input]'))return;
  const panel=field.closest('[data-economic-profit]');if(!panel)return;
@@ -45,4 +50,4 @@ document.addEventListener('input',event=>{
  panel.querySelector('[data-profit-warning]').textContent=result.mismatch?'残債の減少と元本返済が不一致。借換等を除いた条件に修正してください。':'';
 });
 `;
-export const economicProfitScript='const calculateEconomicProfitClient='+calculateEconomicProfit.toString()+';\n'+economicProfitClientScript;
+export const economicProfitScript='const calculateEconomicProfitClient='+calculateEconomicProfit.toString()+';\nconst economicProfitBlankContent='+JSON.stringify(renderEconomicProfit({},true).replace(/^<details data-economic-profit>|<\/details>$/g,''))+';\n'+economicProfitClientScript;
