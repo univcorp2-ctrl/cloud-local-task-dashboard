@@ -43,9 +43,26 @@ function mockDb(tables:{favorites?:unknown[];properties?:unknown[];offers?:unkno
        offer_id:bound.args[0],canonical_id:bound.args[1],source_id:bound.args[2],
        source:bound.args[3],label:bound.args[4],offer_price_man:bound.args[5],
        financing:bound.args[6],conditions:bound.args[7],status:bound.args[8],
+       owner_approved_at:bound.args[9]==='owner_requested'?'2026-12-04T00:00:00Z':null,
+       updated_at:'2026-12-04T00:00:00Z',
       });
+      return {success:true,meta:{changes:1}};
      }
-     return {success:true};
+     if(sql.startsWith('UPDATE property_purchase_offers')){
+      const targetId=bound.args[5];
+      const expectedStatus=bound.args[6];
+      const expectedUpdated=bound.args[7];
+      const row=offers.find(o=>o.offer_id===targetId&&String(o.status)===String(expectedStatus)&&String(o.updated_at??'')===String(expectedUpdated));
+      if(!row)return {success:true,meta:{changes:0}};
+      row.offer_price_man=bound.args[0];
+      row.financing=bound.args[1];
+      row.conditions=bound.args[2];
+      row.status=bound.args[3];
+      if(bound.args[4]==='owner_requested')row.owner_approved_at='2026-12-04T00:01:00Z';
+      row.updated_at='2026-12-04T00:01:00Z';
+      return {success:true,meta:{changes:1}};
+     }
+     return {success:true,meta:{changes:1}};
     },
    };
   },
@@ -158,5 +175,73 @@ describe('property offers and motozuke contact export',()=>{
   const offRes=await rpcCall({jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'property_offers_list',arguments:{limit:10}}});
   const offData=await offRes.json() as {result:{content:{text:string}[]}};
   expect(offData.result.content[0].text).toContain('owner_requested');
+ });
+
+ it('enforces offer concurrency, protects sent offers, and supports explicit field clearing',async()=>{
+  const token='fixture-owner-key-at-least-24-characters';
+  const baseProp={
+   property_id:'terass_house:house:reins:2002',source:'terass_house',name:'テスト戸建2',
+   address:'埼玉県さいたま市大宮区1',pref:'埼玉県',genre:'HOUSE_RESIDENTIAL',price_man:850,status:'active',
+   source_url:'https://suumo.jp/chukoikkodate/saitama/sc_saitama/nc_9999/',
+   co_notion:{'元付会社':'埼玉ホーム','元付電話':'048-000-1111'},
+   raw_json:JSON.stringify({notion:{'元付会社':'埼玉ホーム','元付電話':'048-000-1111'}}),
+  };
+  const db=mockDb({
+   properties:[baseProp],
+   offers:[{
+    offer_id:'offer:existing',canonical_id:'ad:'+baseProp.source_url,source_id:baseProp.property_id,
+    source:'property',label:baseProp.name,offer_price_man:700,financing:'融資',conditions:'融資特約',
+    status:'owner_requested',owner_approved_at:'2026-12-04T00:00:00Z',updated_at:'2026-12-04T00:00:00Z',
+   }],
+  });
+  const env={TCC_ACCESS_TOKEN:token,HIRO_DATA:db};
+  const post=(body:unknown)=>offersPost({
+   request:new Request('https://cloud-local-task-dashboard.pages.dev/api/property-offers',{
+    method:'POST',
+    headers:{Authorization:'Bearer '+token,Origin:'https://cloud-local-task-dashboard.pages.dev','Content-Type':'application/json'},
+    body:JSON.stringify(body),
+   }),
+   env,
+  } as never);
+
+  const conflictRes=await post({key:'ad:'+baseProp.source_url,id:baseProp.property_id,source:'property',offerPriceMan:720,expectedUpdatedAt:'2026-12-01T00:00:00Z'});
+  expect(conflictRes.status).toBe(409);
+
+  const clearRes=await post({key:'ad:'+baseProp.source_url,id:baseProp.property_id,source:'property',conditions:'',expectedUpdatedAt:'2026-12-04T00:00:00Z'});
+  expect(clearRes.status).toBe(200);
+  const cleared=await clearRes.json() as {offer:{offer_price_man:number;conditions:string|null;financing:string}};
+  expect(cleared.offer.offer_price_man).toBe(700);
+  expect(cleared.offer.financing).toBe('融資');
+  expect(cleared.offer.conditions).toBeNull();
+
+  // Export with area=other-kanto & nested raw.notion object
+  const expRes=await exportGet({request:new Request('https://cloud-local-task-dashboard.pages.dev/api/property-export?scope=contacts&area=other-kanto&genre=%E6%88%B8%E5%BB%BA',{headers:{Authorization:'Bearer '+token}}),env} as never);
+  expect(expRes.status).toBe(200);
+  const xml=Object.values(unzipSync(new Uint8Array(await expRes.arrayBuffer()))).map(v=>strFromU8(v)).join('\n');
+  expect(xml).toContain('埼玉ホーム');
+  expect(xml).toContain('048-000-1111');
+
+  // Protect sent offers from overwrite
+  const dbSent=mockDb({
+   properties:[baseProp],
+   offers:[{
+    offer_id:'offer:sent1',canonical_id:'ad:'+baseProp.source_url,source_id:baseProp.property_id,
+    source:'property',label:baseProp.name,offer_price_man:700,status:'sent',updated_at:'2026-12-04T00:00:00Z',
+   }],
+  });
+  const sentRes=await offersPost({
+   request:new Request('https://cloud-local-task-dashboard.pages.dev/api/property-offers',{
+    method:'POST',
+    headers:{Authorization:'Bearer '+token,Origin:'https://cloud-local-task-dashboard.pages.dev','Content-Type':'application/json'},
+    body:JSON.stringify({key:'ad:'+baseProp.source_url,id:baseProp.property_id,source:'property',offerPriceMan:680}),
+   }),
+   env:{TCC_ACCESS_TOKEN:token,HIRO_DATA:dbSent},
+  } as never);
+  expect(sentRes.status).toBe(409);
+
+  // Guard against offer XSS via innerHTML in client script
+  const html=renderUnified({bank:'all',area:'all',page:1,mode:'inventory',q:'',source:'all',genre:'',structure:'',sort:'score',scored:'all'},{total:0,limit:25,rows:[]},[]);
+  expect(html).not.toContain('oList.innerHTML=');
+  expect(html).not.toContain('box.innerHTML=');
  });
 });

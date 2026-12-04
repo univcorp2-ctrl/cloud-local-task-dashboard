@@ -18,8 +18,8 @@ export const onRequestGet:PagesFunction<Env>=async({request,env})=>{
  if(!env.HIRO_DATA)return jsonResponse({error:'storage_unavailable'},503);
  try{
   const [offers,relays]=await Promise.all([
-   rows(env.HIRO_DATA,'SELECT * FROM property_purchase_offers ORDER BY updated_at DESC LIMIT 200'),
-   rows(env.HIRO_DATA,'SELECT relay_id,kind,canonical_id,source_id,label,status,motozuke_json,g1_summary,reins_drive_summary,notion_board_url,updated_at FROM property_relay_queue ORDER BY updated_at DESC LIMIT 200'),
+   rows(env.HIRO_DATA,'SELECT * FROM property_purchase_offers ORDER BY updated_at DESC,rowid DESC LIMIT 200'),
+   rows(env.HIRO_DATA,'SELECT relay_id,kind,canonical_id,source_id,label,status,motozuke_json,g1_summary,reins_drive_summary,notion_board_url,updated_at FROM property_relay_queue ORDER BY updated_at DESC,rowid DESC LIMIT 200'),
   ]);
   return jsonResponse({offers,relays});
  }catch{
@@ -38,10 +38,14 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
   if(raw.length>4000)return jsonResponse({error:'too_large'},413);
   const b=JSON.parse(raw) as Doc;
   const key=String(b.key??'').trim(),id=String(b.id??'').trim(),source=String(b.source??'').trim();
-  const priceNum=b.offerPriceMan===null||b.offerPriceMan===undefined||b.offerPriceMan===''?null:Number(b.offerPriceMan);
-  const financing=String(b.financing??'').trim().slice(0,80);
-  const conditions=String(b.conditions??'').trim().slice(0,500);
+  const hasPrice='offerPriceMan' in b;
+  const priceNum=!hasPrice||b.offerPriceMan===null||b.offerPriceMan===undefined||b.offerPriceMan===''?null:Number(b.offerPriceMan);
+  const hasFinancing='financing' in b;
+  const financing=hasFinancing?String(b.financing??'').trim().slice(0,80):null;
+  const hasConditions='conditions' in b;
+  const conditions=hasConditions?String(b.conditions??'').trim().slice(0,500):null;
   const statusReq=String(b.status??'owner_requested').trim();
+  const expectedUpdatedAt=typeof b.expectedUpdatedAt==='string'?b.expectedUpdatedAt.trim():'';
   if(!key||key.length>256||!id||id.length>160||!['property','ranking','archive'].includes(source))return jsonResponse({error:'invalid_identity'},400);
   if(priceNum!==null&&(!Number.isFinite(priceNum)||priceNum<=0||priceNum>1000000))return jsonResponse({error:'invalid_price'},400);
   if(!['owner_requested','withdrawn','hold'].includes(statusReq))return jsonResponse({error:'invalid_status'},400);
@@ -59,19 +63,39 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
    label=String(r.name??r.address??id);
   }
 
-  const offerId='offer:'+crypto.randomUUID();
-  const existing=(await rows(env.HIRO_DATA,"SELECT offer_id FROM property_purchase_offers WHERE canonical_id=? AND status NOT IN ('withdrawn','rejected') ORDER BY updated_at DESC LIMIT 1",[key]))[0];
-  const targetId=existing?String(existing.offer_id):offerId;
+  const existing=(await rows(
+   env.HIRO_DATA,
+   "SELECT offer_id,status,offer_price_man,financing,conditions,updated_at FROM property_purchase_offers WHERE canonical_id=? AND status NOT IN ('withdrawn','rejected') ORDER BY updated_at DESC,rowid DESC LIMIT 1",
+   [key]
+  ))[0];
 
   if(existing){
-   await env.HIRO_DATA.prepare(
-    "UPDATE property_purchase_offers SET offer_price_man=COALESCE(?,offer_price_man),financing=CASE WHEN ?!='' THEN ? ELSE financing END,conditions=CASE WHEN ?!='' THEN ? ELSE conditions END,status=?,owner_approved_at=CASE WHEN ?='owner_requested' THEN CURRENT_TIMESTAMP ELSE owner_approved_at END,updated_at=CURRENT_TIMESTAMP WHERE offer_id=?"
-   ).bind(priceNum,financing,financing,conditions,conditions,statusReq,statusReq,targetId).run();
-  }else{
-   await env.HIRO_DATA.prepare(
-    "INSERT INTO property_purchase_offers(offer_id,canonical_id,source_id,source,label,offer_price_man,financing,conditions,status,owner_approved_at) VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)"
-   ).bind(targetId,key,id,source,label.slice(0,240),priceNum,financing||null,conditions||null,statusReq).run();
+   if(['sent','accepted'].includes(String(existing.status))&&statusReq!=='withdrawn'){
+    return jsonResponse({error:'offer_already_sent',offer:existing},409);
+   }
+   if(expectedUpdatedAt&&String(existing.updated_at??'')!==expectedUpdatedAt){
+    return jsonResponse({error:'offer_conflict_reload',offer:existing},409);
+   }
+   const nextPrice=hasPrice?priceNum:(existing.offer_price_man??null);
+   const nextFinancing=hasFinancing?(financing||null):(existing.financing??null);
+   const nextConditions=hasConditions?(conditions||null):(existing.conditions??null);
+   const targetId=String(existing.offer_id);
+   const upd=await env.HIRO_DATA.prepare(
+    "UPDATE property_purchase_offers SET offer_price_man=?,financing=?,conditions=?,status=?,owner_approved_at=CASE WHEN ?='owner_requested' THEN CURRENT_TIMESTAMP ELSE owner_approved_at END,updated_at=CURRENT_TIMESTAMP WHERE offer_id=? AND status=? AND COALESCE(updated_at,'')=?"
+   ).bind(nextPrice,nextFinancing,nextConditions,statusReq,statusReq,targetId,String(existing.status),String(existing.updated_at??'')).run();
+   if(!upd.success||(upd.meta&&typeof upd.meta.changes==='number'&&upd.meta.changes===0)){
+    const latest=(await rows(env.HIRO_DATA,'SELECT * FROM property_purchase_offers WHERE offer_id=?',[targetId]))[0]??null;
+    return jsonResponse({error:'offer_conflict_reload',offer:latest},409);
+   }
+   const saved=(await rows(env.HIRO_DATA,'SELECT * FROM property_purchase_offers WHERE offer_id=?',[targetId]))[0];
+   if(!saved)return jsonResponse({error:'offer_readback_failed'},503);
+   return jsonResponse({offer:saved},200);
   }
+
+  const targetId='offer:'+crypto.randomUUID();
+  await env.HIRO_DATA.prepare(
+   "INSERT INTO property_purchase_offers(offer_id,canonical_id,source_id,source,label,offer_price_man,financing,conditions,status,owner_approved_at) VALUES(?,?,?,?,?,?,?,?,?,CASE WHEN ?='owner_requested' THEN CURRENT_TIMESTAMP ELSE NULL END)"
+  ).bind(targetId,key,id,source,label.slice(0,240),priceNum,financing||null,conditions||null,statusReq,statusReq).run();
   const saved=(await rows(env.HIRO_DATA,'SELECT * FROM property_purchase_offers WHERE offer_id=?',[targetId]))[0];
   if(!saved)return jsonResponse({error:'offer_readback_failed'},503);
   return jsonResponse({offer:saved},201);

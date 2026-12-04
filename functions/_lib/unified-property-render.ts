@@ -335,10 +335,13 @@ function paintExtra(){
   const h=document.createElement('div');h.className='box';h.textContent=offersReady?'買付・自動リレー状況（買付 '+Object.values(offersMap).length+'件 ／ 自動リレー '+Object.values(relaysMap).length+'件）':'買付・リレー状況を取得中…';offersResults.append(h);
   for(const o of Object.values(offersMap)){
    const box=document.createElement('div');box.className='box';
-   const t=document.createElement('p');t.innerHTML='<strong>[買付:'+o.status+']</strong> '+(o.label||o.canonical_id)+' — '+(o.offer_price_man?o.offer_price_man+'万円':'金額未指定')+'（'+(o.financing||'融資未指定')+'）';box.append(t);
-   if(o.conditions){const c=document.createElement('p');c.className='sub';c.textContent='条件：'+o.conditions;box.append(c)}
+   const t=document.createElement('p');
+   const st=document.createElement('strong');st.textContent='[買付:'+String(o.status||'')+']';
+   t.append(st,document.createTextNode(' '+String(o.label||o.canonical_id)+' — '+(o.offer_price_man?o.offer_price_man+'万円':'金額未指定')+'（'+String(o.financing||'融資未指定')+'）'));
+   box.append(t);
+   if(o.conditions){const c=document.createElement('p');c.className='sub';c.textContent='条件：'+String(o.conditions);box.append(c)}
    if(o.broker_contact||o.relay_note){const n=document.createElement('p');n.className='sub';n.textContent=[o.broker_contact,o.relay_note].filter(Boolean).join(' ｜ ');box.append(n)}
-   if(o.notion_board_url){try{const u=new URL(o.notion_board_url);if(u.protocol==='https:'){const a=document.createElement('a');a.className='btn';a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent='連絡ボードを開く';box.append(a)}}catch{}}
+   if(o.notion_board_url){try{const u=new URL(o.notion_board_url);if(u.protocol==='https:'&&!u.username&&!u.password){const a=document.createElement('a');a.className='btn';a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent='連絡ボードを開く';box.append(a)}}catch{}}
    offersResults.append(box);
   }
   for(const rl of Object.values(relaysMap)){
@@ -405,15 +408,33 @@ async function openEvidence(b){
    status.textContent=(detailStates[d.status]||d.status)+' ｜ '+d.requestId;void checkDetailStatus(card);
   }catch(e){status.textContent='受付未確認：'+(e.message==='worker_offline'?'実行PCの接続待ち':String(e.message||e))+'。送信済みとは扱いません。'}finally{b.disabled=false}
  }
- async function syncOffers(){if(offersBusy)return;offersBusy=true;try{const r=await fetch(offerEndpoint,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('read');const d=await r.json();offersMap={};relaysMap={};for(const x of d.offers||[])offersMap[x.canonical_id]=x;for(const x of d.relays||[])if(!relaysMap[x.canonical_id])relaysMap[x.canonical_id]=x;offersReady=true}catch{offersReady=false}finally{offersBusy=false;paint()}}
+ async function syncOffers(){if(offersBusy)return;offersBusy=true;try{const r=await fetch(offerEndpoint,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('read');const d=await r.json();offersMap={};relaysMap={};for(const x of d.offers||[])if(!offersMap[x.canonical_id])offersMap[x.canonical_id]=x;for(const x of d.relays||[])if(!relaysMap[x.canonical_id])relaysMap[x.canonical_id]=x;offersReady=true}catch{offersReady=false}finally{offersBusy=false;paint()}}
  function toggleOfferForm(b){
   const card=b.closest('section'),f=card?.querySelector('[data-fav]');if(!f)return;
   let form=card.querySelector('[data-offer-form]');
   if(form){form.hidden=!form.hidden;return}
   form=document.createElement('form');form.dataset.offerForm='1';form.className='box';form.style.margin='8px 0';
   const cur=offersMap[f.dataset.fav];
-  form.innerHTML='<p><strong>買付依頼（本人GO → 自動リレー起動）</strong></p><div class="grid"><label>買付希望額（万円）<input name="price" type="number" min="1" step="1" value="'+(cur?.offer_price_man||'')+'" placeholder="例: 350"></label><label>融資・資金<select name="financing"><option value="現金">現金</option><option value="日本政策金融公庫">日本政策金融公庫</option><option value="静岡銀行">静岡銀行</option><option value="かながわ信金">かながわ信金</option><option value="その他融資">その他融資</option></select></label></div><label style="display:block;font-size:13px;font-weight:bold;margin-top:6px">条件・メモ<input name="conditions" style="width:100%;min-height:40px" value="'+(cur?.conditions||'')+'" placeholder="例: 融資特約なし／年内決済／現況有姿"></label><button class="primary" type="submit" style="margin-top:8px">この条件で買付リレーを起票（本人GO）</button><p class="sub" data-offer-msg></p>';
-  form.addEventListener('submit',async ev=>{ev.preventDefault();const msg=form.querySelector('[data-offer-msg]'),sub=form.querySelector('button[type=submit]');sub.disabled=true;msg.textContent='D1へ買付依頼（本人GO）を登録中…';try{const fd=new FormData(form);const r=await fetch(offerEndpoint,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:f.dataset.fav,id:f.dataset.sourceId||f.dataset.legacyFav||f.dataset.fav,source:f.dataset.source||'archive',offerPriceMan:fd.get('price')?Number(fd.get('price')):null,financing:String(fd.get('financing')||''),conditions:String(fd.get('conditions')||''),status:'owner_requested'})});const d=await r.json();if(!r.ok)throw Error(d.error||'offer_failed');if(d.offer)offersMap[d.offer.canonical_id]=d.offer;msg.textContent='買付依頼（本人GO）を受付しました。5分以内に自動ディスパッチャーが元付連絡先・既存スレッド・12-BUYOFF実行チケットを起票します。';paint()}catch(err){msg.textContent='登録エラー：'+String(err.message||err)}finally{sub.disabled=false}});
+  const head=document.createElement('p');const strong=document.createElement('strong');strong.textContent='買付依頼（本人GO → 自動リレー起動）';head.append(strong);
+  const grid=document.createElement('div');grid.className='grid';
+  const lPrice=document.createElement('label');lPrice.textContent='買付希望額（万円）';
+  const iPrice=document.createElement('input');iPrice.name='price';iPrice.type='number';iPrice.min='1';iPrice.step='1';iPrice.placeholder='例: 350';if(cur?.offer_price_man!=null)iPrice.value=String(cur.offer_price_man);
+  lPrice.append(iPrice);
+  const lFin=document.createElement('label');lFin.textContent='融資・資金';
+  const sFin=document.createElement('select');sFin.name='financing';
+  const finOpts=['現金','日本政策金融公庫','静岡銀行','かながわ信金','その他融資'];
+  if(cur?.financing&&!finOpts.includes(String(cur.financing)))finOpts.unshift(String(cur.financing));
+  for(const v of finOpts){const op=document.createElement('option');op.value=v;op.textContent=v;sFin.append(op)}
+  if(cur?.financing)sFin.value=String(cur.financing);
+  lFin.append(sFin);
+  grid.append(lPrice,lFin);
+  const lCond=document.createElement('label');lCond.style.cssText='display:block;font-size:13px;font-weight:bold;margin-top:6px';lCond.textContent='条件・メモ';
+  const iCond=document.createElement('input');iCond.name='conditions';iCond.style.cssText='width:100%;min-height:40px';iCond.placeholder='例: 融資特約なし／年内決済／現況有姿';if(cur?.conditions)iCond.value=String(cur.conditions);
+  lCond.append(iCond);
+  const sub=document.createElement('button');sub.className='primary';sub.type='submit';sub.style.marginTop='8px';sub.textContent='この条件で買付リレーを起票（本人GO）';
+  const msg=document.createElement('p');msg.className='sub';msg.dataset.offerMsg='1';
+  form.append(head,grid,lCond,sub,msg);
+  form.addEventListener('submit',async ev=>{ev.preventDefault();sub.disabled=true;msg.textContent='D1へ買付依頼（本人GO）を登録中…';try{const fd=new FormData(form);const latestCur=offersMap[f.dataset.fav];const rawPrice=String(fd.get('price')||'').trim();const r=await fetch(offerEndpoint,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:f.dataset.fav,id:f.dataset.sourceId||f.dataset.legacyFav||f.dataset.fav,source:f.dataset.source||'archive',offerPriceMan:rawPrice?Number(rawPrice):null,financing:String(fd.get('financing')||''),conditions:String(fd.get('conditions')||''),status:'owner_requested',expectedUpdatedAt:latestCur?.updated_at||''})});const d=await r.json();if(d.offer)offersMap[d.offer.canonical_id]=d.offer;if(!r.ok)throw Error(d.error||'offer_failed');msg.textContent='買付依頼（本人GO）保存済：'+(d.offer?.offer_price_man?d.offer.offer_price_man+'万円':'金額未指定')+' / '+(d.offer?.financing||'未指定')+'（5分以内に自動リレー起動）';paint()}catch(err){msg.textContent='登録エラー：'+String(err.message||err)}finally{sub.disabled=false}});
   card.querySelector('.property-top-actions')?.insertAdjacentElement('afterend',form);
  }
  document.addEventListener('click',event=>{const b=event.target.closest?.('[data-offer-toggle]');if(b)toggleOfferForm(b)});

@@ -60,8 +60,8 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
              o.status AS offer_status,o.offer_price_man,o.financing,o.relay_note AS offer_note
       FROM property_favorites f
       LEFT JOIN property_favorite_document_requests d ON d.favorite_key=f.favorite_key
-      LEFT JOIN property_relay_queue q ON q.canonical_id=f.favorite_key AND q.kind='favorite_doc_request'
-      LEFT JOIN property_purchase_offers o ON o.canonical_id=f.favorite_key
+      LEFT JOIN property_relay_queue q ON q.rowid=(SELECT q2.rowid FROM property_relay_queue q2 WHERE q2.canonical_id=f.favorite_key AND q2.kind='favorite_doc_request' ORDER BY q2.updated_at DESC,q2.rowid DESC LIMIT 1)
+      LEFT JOIN property_purchase_offers o ON o.rowid=(SELECT o2.rowid FROM property_purchase_offers o2 WHERE o2.canonical_id=f.favorite_key ORDER BY o2.updated_at DESC,o2.rowid DESC LIMIT 1)
       ${where}ORDER BY f.selected DESC,f.updated_at DESC LIMIT ?`
     ).bind(limit).all();
     if(!r.success)throw Error('query_failed');
