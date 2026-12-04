@@ -1,7 +1,8 @@
 import {PREFS} from './property-filters';
 type Doc=Record<string,unknown>;
 const fields=['name','address','pref','city','town','station','line','walk_min','genre','price_man','gross_yield','rent_year_man','structure','built_year','land_m2','building_m2','units','road_width_m','road_type','frontage_m','rebuild_ok','hazard','listed_date','status','source_url'] as const;
-const numbers:Record<string,[number,number,boolean]>={walk_min:[0,300,true],price_man:[0.01,100000000,false],gross_yield:[0,1000,false],rent_year_man:[0,100000000,false],built_year:[1800,new Date().getUTCFullYear()+5,true],land_m2:[0.01,100000000,false],building_m2:[0.01,100000000,false],units:[1,100000,true],road_width_m:[0,1000,false],frontage_m:[0,100000,false]};
+const numbers:Record<string,[number,number,boolean]>={walk_min:[0,300,true],price_man:[0.01,100000000,false],gross_yield:[0,1000,false],rent_year_man:[0,100000000,false],land_m2:[0.01,100000000,false],building_m2:[0.01,100000000,false],units:[1,100000,true],road_width_m:[0,1000,false],frontage_m:[0,100000,false]};
+const builtYearMax=()=>Math.max(2035,new Date().getUTCFullYear()+5);
 const obj=(x:unknown):Doc=>{if(!x||typeof x!=='object'||Array.isArray(x))throw Error('object_required');return x as Doc};
 const str=(x:unknown,max=300)=>{if(typeof x!=='string'||!x.trim()||x.length>max)throw Error('invalid_text');return x.trim()};
 const token=(x:unknown,max=150)=>{const s=str(x,max);if(!/^[A-Za-z0-9_.:-]+$/.test(s))throw Error('invalid_key');return s};
@@ -22,7 +23,8 @@ export function validateObservation(a:Doc){
  for(const [k,v] of Object.entries(patch)){
   // Unknowns remain null on creation, never erase existing evidence implicitly.
   if(v===null)throw Error('null_patch_not_allowed');
-  if(numbers[k]){const [min,max,int]=numbers[k];if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max||int&&!Number.isInteger(v))throw Error('invalid_number');out[k]=v}
+  if(k==='built_year'){if(typeof v!=='number'||!Number.isInteger(v)||v<1800||v>builtYearMax())throw Error('invalid_number');out[k]=v}
+  else if(numbers[k]){const [min,max,int]=numbers[k];if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max||int&&!Number.isInteger(v))throw Error('invalid_number');out[k]=v}
   else if(k==='pref'){if(!(PREFS as readonly string[]).includes(String(v)))throw Error('invalid_pref');out[k]=v}
   else if(k==='status'){if(!['active','ended','sold','dropped'].includes(String(v)))throw Error('invalid_status');out[k]=v}
   else if(k==='listed_date'){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v)))throw Error('invalid_listed_date');out[k]=v}
