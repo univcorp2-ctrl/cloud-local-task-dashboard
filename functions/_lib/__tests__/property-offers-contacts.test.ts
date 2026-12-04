@@ -1,0 +1,124 @@
+import {describe,expect,it} from 'vitest';
+import {unzipSync,strFromU8} from 'fflate';
+import {onRequestGet as exportGet} from '../../api/property-export';
+import {onRequestGet as offersGet,onRequestPost as offersPost} from '../../api/property-offers';
+import {renderUnified} from '../unified-property-render';
+
+function mockDb(tables:{favorites?:unknown[];properties?:unknown[];offers?:unknown[];relays?:unknown[]}){
+ const offers=(tables.offers??[]) as Record<string,unknown>[];
+ const relays=(tables.relays??[]) as Record<string,unknown>[];
+ const favorites=(tables.favorites??[]) as Record<string,unknown>[];
+ const properties=(tables.properties??[]) as Record<string,unknown>[];
+ return {
+  prepare(sql:string){
+   const bound:{args:unknown[]}={args:[]};
+   return {
+    bind(...args:unknown[]){bound.args=args;return this},
+    async all(){
+     if(sql.includes('FROM property_favorites'))return {success:true,results:favorites};
+     if(sql.includes('FROM property_relay_queue'))return {success:true,results:relays};
+     if(sql.includes('FROM property_purchase_offers WHERE offer_id=?'))return {success:true,results:offers.filter(o=>o.offer_id===bound.args[0])};
+     if(sql.includes('FROM property_purchase_offers WHERE canonical_id=?'))return {success:true,results:offers.filter(o=>o.canonical_id===bound.args[0])};
+     if(sql.includes('FROM property_purchase_offers'))return {success:true,results:offers};
+     if(sql.includes('FROM supply_companies'))return {success:true,results:[]};
+     if(sql.includes('FROM properties p WHERE p.property_id>?')){
+      const cur=String(bound.args[0]??'');
+      return {success:true,results:properties.filter(p=>String(p.property_id)>cur)};
+     }
+     if(sql.includes('v_property_identity')||sql.includes('FROM properties')){
+      const id=String(bound.args[0]??'');
+      const hit=properties.find(p=>p.property_id===id);
+      return {success:true,results:hit?[{...hit,id:hit.property_id,canonical_id:'ad:'+hit.source_url,retired_alias:0}]:[]};
+     }
+     return {success:true,results:[]};
+    },
+    async first(){
+     const r=await this.all();
+     return r.results[0]??null;
+    },
+    async run(){
+     if(sql.startsWith('INSERT INTO property_purchase_offers')){
+      offers.push({
+       offer_id:bound.args[0],canonical_id:bound.args[1],source_id:bound.args[2],
+       source:bound.args[3],label:bound.args[4],offer_price_man:bound.args[5],
+       financing:bound.args[6],conditions:bound.args[7],status:bound.args[8],
+      });
+     }
+     return {success:true};
+    },
+   };
+  },
+ } as unknown as D1Database;
+}
+
+describe('property offers and motozuke contact export',()=>{
+ it('renders motozuke bar, contact export link, and offer controls',()=>{
+  const html=renderUnified(
+   {bank:'all',area:'all',page:1,mode:'inventory',q:'',source:'all',genre:'戸建',structure:'',sort:'score',scored:'all',maxPrice:1000},
+   {total:1,limit:25,rows:[{
+    id:'terass_house:house:reins:1001',source:'terass_house',name:'テスト戸建',address:'東京都羽村市双葉町3',
+    price_man:780,genre:'戸建',last_seen:'2026-12-04',
+    raw_json:JSON.stringify({'掲載会社商号':'東宝ハウス立川','取引態様':'一般','元付電話':'042-524-8896','販売図面有無':'あり'}),
+   }]},
+   [],
+  );
+  expect(html).toContain('元付連絡先：');
+  expect(html).toContain('東宝ハウス立川');
+  expect(html).toContain('042-524-8896');
+  expect(html).toContain('/api/property-export?scope=contacts&amp;genre=%E6%88%B8%E5%BB%BA&amp;maxPrice=1000');
+  expect(html).toContain('id="offers-only"');
+  expect(html).toContain('📝 買付依頼（GO）');
+ });
+
+ it('creates owner-approved purchase offer and exports motozuke contacts xlsx',async()=>{
+  const db=mockDb({
+   properties:[{
+    property_id:'terass_house:house:reins:1001',source:'terass_house',name:'テスト戸建',
+    address:'東京都羽村市双葉町3',genre:'戸建',price_man:780,status:'active',
+    source_url:'https://suumo.jp/chukoikkodate/tokyo/sc_hamura/nc_21695128/',
+    co_name:'東宝ハウス立川',co_tx:'一般',co_phone:'042-524-8896',co_email:'info@example.jp',co_drawing:'あり',
+    raw_json:JSON.stringify({'掲載会社商号':'東宝ハウス立川','取引態様':'一般','元付電話':'042-524-8896','元付メール':'info@example.jp'}),
+   }],
+   favorites:[{
+    favorite_key:'ad:https://suumo.jp/chukoikkodate/tokyo/sc_hamura/nc_21695128/',
+    source_id:'terass_house:house:reins:1001',source:'property',label:'テスト戸建',selected:1,
+    document_request_status:'hold',document_request_note:'【自動リレー済】',
+   }],
+   relays:[{
+    relay_id:'favorite_doc_request:1',kind:'favorite_doc_request',
+    canonical_id:'ad:https://suumo.jp/chukoikkodate/tokyo/sc_hamura/nc_21695128/',
+    source_id:'terass_house:house:reins:1001',label:'テスト戸建',status:'relayed_to_ai',
+    motozuke_json:JSON.stringify({company:'東宝ハウス立川',phone:'042-524-8896'}),
+    notion_board_url:'https://app.notion.com/p/test',
+   }],
+  });
+  const token='fixture-owner-key-at-least-24-characters';
+  const env={TCC_ACCESS_TOKEN:token,HIRO_DATA:db};
+  const postReq=new Request('https://cloud-local-task-dashboard.pages.dev/api/property-offers',{
+   method:'POST',
+   headers:{Authorization:'Bearer '+token,Origin:'https://cloud-local-task-dashboard.pages.dev','Content-Type':'application/json'},
+   body:JSON.stringify({key:'ad:https://suumo.jp/chukoikkodate/tokyo/sc_hamura/nc_21695128/',id:'terass_house:house:reins:1001',source:'property',offerPriceMan:650,financing:'現金',conditions:'現況有姿'}),
+  });
+  const postRes=await offersPost({request:postReq,env} as never);
+  expect(postRes.status).toBe(201);
+  const posted=await postRes.json() as {offer:{status:string;offer_price_man:number}};
+  expect(posted.offer.status).toBe('owner_requested');
+  expect(posted.offer.offer_price_man).toBe(650);
+
+  const getRes=await offersGet({request:new Request('https://cloud-local-task-dashboard.pages.dev/api/property-offers',{headers:{Authorization:'Bearer '+token}}),env} as never);
+  expect(getRes.status).toBe(200);
+  const list=await getRes.json() as {offers:unknown[];relays:unknown[]};
+  expect(list.offers.length).toBe(1);
+  expect(list.relays.length).toBe(1);
+
+  const expRes=await exportGet({request:new Request('https://cloud-local-task-dashboard.pages.dev/api/property-export?scope=contacts&genre=%E6%88%B8%E5%BB%BA&maxPrice=1000',{headers:{Authorization:'Bearer '+token}}),env} as never);
+  expect(expRes.status).toBe(200);
+  const bytes=new Uint8Array(await expRes.arrayBuffer());
+  const files=unzipSync(bytes);
+  const xml=Object.values(files).map(v=>strFromU8(v)).join('\n');
+  expect(xml).toContain('元付会社名');
+  expect(xml).toContain('東宝ハウス立川');
+  expect(xml).toContain('042-524-8896');
+  expect(xml).toContain('owner_requested');
+ });
+});
