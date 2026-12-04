@@ -43,23 +43,23 @@ function mockDb(tables:{favorites?:unknown[];properties?:unknown[];offers?:unkno
        offer_id:bound.args[0],canonical_id:bound.args[1],source_id:bound.args[2],
        source:bound.args[3],label:bound.args[4],offer_price_man:bound.args[5],
        financing:bound.args[6],conditions:bound.args[7],status:bound.args[8],
-       owner_approved_at:bound.args[9]==='owner_requested'?'2026-12-04T00:00:00Z':null,
-       updated_at:'2026-12-04T00:00:00Z',
+       owner_approved_at:bound.args[9]==='owner_requested'?bound.args[10]:null,
+       updated_at:bound.args[11],
       });
       return {success:true,meta:{changes:1}};
      }
      if(sql.startsWith('UPDATE property_purchase_offers')){
-      const targetId=bound.args[5];
-      const expectedStatus=bound.args[6];
-      const expectedUpdated=bound.args[7];
+      const targetId=bound.args[7];
+      const expectedStatus=bound.args[8];
+      const expectedUpdated=bound.args[9];
       const row=offers.find(o=>o.offer_id===targetId&&String(o.status)===String(expectedStatus)&&String(o.updated_at??'')===String(expectedUpdated));
       if(!row)return {success:true,meta:{changes:0}};
       row.offer_price_man=bound.args[0];
       row.financing=bound.args[1];
       row.conditions=bound.args[2];
       row.status=bound.args[3];
-      if(bound.args[4]==='owner_requested')row.owner_approved_at='2026-12-04T00:01:00Z';
-      row.updated_at='2026-12-04T00:01:00Z';
+      if(bound.args[4]==='owner_requested')row.owner_approved_at=bound.args[5];
+      row.updated_at=bound.args[6];
       return {success:true,meta:{changes:1}};
      }
      return {success:true,meta:{changes:1}};
@@ -238,6 +238,20 @@ describe('property offers and motozuke contact export',()=>{
    env:{TCC_ACCESS_TOKEN:token,HIRO_DATA:dbSent},
   } as never);
   expect(sentRes.status).toBe(409);
+
+  // Withdrawing a sent offer preserves original price/financing/conditions
+  const withdrawRes=await offersPost({
+   request:new Request('https://cloud-local-task-dashboard.pages.dev/api/property-offers',{
+    method:'POST',
+    headers:{Authorization:'Bearer '+token,Origin:'https://cloud-local-task-dashboard.pages.dev','Content-Type':'application/json'},
+    body:JSON.stringify({key:'ad:'+baseProp.source_url,id:baseProp.property_id,source:'property',status:'withdrawn',offerPriceMan:100,expectedUpdatedAt:'2026-12-04T00:00:00Z'}),
+   }),
+   env:{TCC_ACCESS_TOKEN:token,HIRO_DATA:dbSent},
+  } as never);
+  expect(withdrawRes.status).toBe(200);
+  const withdrawn=await withdrawRes.json() as {offer:{status:string;offer_price_man:number}};
+  expect(withdrawn.offer.status).toBe('withdrawn');
+  expect(withdrawn.offer.offer_price_man).toBe(700);
 
   // Guard against offer XSS via innerHTML in client script
   const html=renderUnified({bank:'all',area:'all',page:1,mode:'inventory',q:'',source:'all',genre:'',structure:'',sort:'score',scored:'all'},{total:0,limit:25,rows:[]},[]);

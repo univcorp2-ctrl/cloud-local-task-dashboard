@@ -69,20 +69,22 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
    [key]
   ))[0];
 
+  const nowIso=new Date().toISOString();
   if(existing){
-   if(['sent','accepted'].includes(String(existing.status))&&statusReq!=='withdrawn'){
+   const isSent=['sent','accepted'].includes(String(existing.status));
+   if(isSent&&statusReq!=='withdrawn'){
     return jsonResponse({error:'offer_already_sent',offer:existing},409);
    }
    if(expectedUpdatedAt&&String(existing.updated_at??'')!==expectedUpdatedAt){
     return jsonResponse({error:'offer_conflict_reload',offer:existing},409);
    }
-   const nextPrice=hasPrice?priceNum:(existing.offer_price_man??null);
-   const nextFinancing=hasFinancing?(financing||null):(existing.financing??null);
-   const nextConditions=hasConditions?(conditions||null):(existing.conditions??null);
+   const nextPrice=isSent?(existing.offer_price_man??null):(hasPrice?priceNum:(existing.offer_price_man??null));
+   const nextFinancing=isSent?(existing.financing??null):(hasFinancing?(financing||null):(existing.financing??null));
+   const nextConditions=isSent?(existing.conditions??null):(hasConditions?(conditions||null):(existing.conditions??null));
    const targetId=String(existing.offer_id);
    const upd=await env.HIRO_DATA.prepare(
-    "UPDATE property_purchase_offers SET offer_price_man=?,financing=?,conditions=?,status=?,owner_approved_at=CASE WHEN ?='owner_requested' THEN CURRENT_TIMESTAMP ELSE owner_approved_at END,updated_at=CURRENT_TIMESTAMP WHERE offer_id=? AND status=? AND COALESCE(updated_at,'')=?"
-   ).bind(nextPrice,nextFinancing,nextConditions,statusReq,statusReq,targetId,String(existing.status),String(existing.updated_at??'')).run();
+    "UPDATE property_purchase_offers SET offer_price_man=?,financing=?,conditions=?,status=?,owner_approved_at=CASE WHEN ?='owner_requested' THEN ? ELSE owner_approved_at END,updated_at=? WHERE offer_id=? AND status=? AND COALESCE(updated_at,'')=?"
+   ).bind(nextPrice,nextFinancing,nextConditions,statusReq,statusReq,nowIso,nowIso,targetId,String(existing.status),String(existing.updated_at??'')).run();
    if(!upd.success||(upd.meta&&typeof upd.meta.changes==='number'&&upd.meta.changes===0)){
     const latest=(await rows(env.HIRO_DATA,'SELECT * FROM property_purchase_offers WHERE offer_id=?',[targetId]))[0]??null;
     return jsonResponse({error:'offer_conflict_reload',offer:latest},409);
@@ -94,8 +96,8 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
 
   const targetId='offer:'+crypto.randomUUID();
   await env.HIRO_DATA.prepare(
-   "INSERT INTO property_purchase_offers(offer_id,canonical_id,source_id,source,label,offer_price_man,financing,conditions,status,owner_approved_at) VALUES(?,?,?,?,?,?,?,?,?,CASE WHEN ?='owner_requested' THEN CURRENT_TIMESTAMP ELSE NULL END)"
-  ).bind(targetId,key,id,source,label.slice(0,240),priceNum,financing||null,conditions||null,statusReq,statusReq).run();
+   "INSERT INTO property_purchase_offers(offer_id,canonical_id,source_id,source,label,offer_price_man,financing,conditions,status,owner_approved_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,CASE WHEN ?='owner_requested' THEN ? ELSE NULL END,?)"
+  ).bind(targetId,key,id,source,label.slice(0,240),priceNum,financing||null,conditions||null,statusReq,statusReq,nowIso,nowIso).run();
   const saved=(await rows(env.HIRO_DATA,'SELECT * FROM property_purchase_offers WHERE offer_id=?',[targetId]))[0];
   if(!saved)return jsonResponse({error:'offer_readback_failed'},503);
   return jsonResponse({offer:saved},201);

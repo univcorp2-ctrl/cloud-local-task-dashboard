@@ -79,14 +79,15 @@ export const onRequestGet:PagesFunction<Env>=async({request,env})=>{
  const offLookup=(r:Doc)=>offerByKey.get('ad:'+r.source_url)??offerByKey.get('row:'+r.property_id)??offerByKey.get(String(r.property_id));
 
  const jx=(path:string)=>"json_extract(CASE WHEN json_valid(p.raw_json) THEN p.raw_json ELSE '{}' END,'"+path+"')";
+ const jxs=(path:string)=>"NULLIF(trim(CAST("+jx(path)+" AS TEXT)),'')";
  const propSql="SELECT "+fields.map(k=>'p.'+k).join(',')+","+jx('$.notion."総合点"')+" AS score,p.offer_price_man,p.offer_note,"+jx('$.offer18.target_man')+" AS target18,"+jx('$.offer18.note')+" AS note18,"+
-  "COALESCE("+jx('$."掲載会社商号"')+","+jx('$."sender.companyName"')+","+jx('$.company_name')+","+jx('$.notion."元付会社"')+","+jx('$.notion."仲介会社"')+","+jx('$.notion."会社名"')+") AS co_name,"+
-  "COALESCE("+jx('$."取引態様"')+","+jx('$.transactionCondition')+") AS co_tx,"+
-  "COALESCE("+jx('$."元付担当者"')+","+jx('$.company_propertyContactName')+","+jx('$.notion."担当者"')+") AS co_person,"+
-  "COALESCE("+jx('$."元付電話"')+","+jx('$."sender.companyTel"')+","+jx('$."sender.tel"')+","+jx('$.company_propertyContactPhone')+","+jx('$.company_contactPhone')+","+jx('$.company_mainPhone')+","+jx('$.notion."電話番号"')+","+jx('$.notion."元付電話"')+") AS co_phone,"+
-  "COALESCE("+jx('$."元付メール"')+","+jx('$."sender.email"')+","+jx('$.company_propertyContactEmail')+","+jx('$.company_contactEmail')+","+jx('$.company_mainEmail')+","+jx('$.notion."メールアドレス"')+") AS co_email,"+
-  "COALESCE("+jx('$."元付FAX"')+","+jx('$.company_contactFax')+") AS co_fax,"+
-  "COALESCE("+jx('$."販売図面PDFURL"')+","+jx('$."販売図面有無"')+","+jx('$."販売図面"')+") AS co_drawing "+
+  "COALESCE("+jxs('$."掲載会社商号"')+","+jxs('$."sender.companyName"')+","+jxs('$.company_name')+","+jxs('$.notion."元付会社"')+","+jxs('$.notion."仲介会社"')+","+jxs('$.notion."会社名"')+") AS co_name,"+
+  "COALESCE("+jxs('$."取引態様"')+","+jxs('$.transactionCondition')+") AS co_tx,"+
+  "COALESCE("+jxs('$."元付担当者"')+","+jxs('$.company_propertyContactName')+","+jxs('$.notion."担当者"')+") AS co_person,"+
+  "COALESCE("+jxs('$."元付電話"')+","+jxs('$."sender.companyTel"')+","+jxs('$."sender.tel"')+","+jxs('$.company_propertyContactPhone')+","+jxs('$.company_contactPhone')+","+jxs('$.company_mainPhone')+","+jxs('$.notion."電話番号"')+","+jxs('$.notion."元付電話"')+") AS co_phone,"+
+  "COALESCE("+jxs('$."元付メール"')+","+jxs('$."sender.email"')+","+jxs('$.company_propertyContactEmail')+","+jxs('$.company_contactEmail')+","+jxs('$.company_mainEmail')+","+jxs('$.notion."メールアドレス"')+") AS co_email,"+
+  "COALESCE("+jxs('$."元付FAX"')+","+jxs('$.company_contactFax')+") AS co_fax,"+
+  "COALESCE("+jxs('$."販売図面PDFURL"')+","+jxs('$."販売図面有無"')+","+jxs('$."販売図面"')+") AS co_drawing "+
   "FROM properties p WHERE p.property_id>? ORDER BY p.property_id LIMIT 1000";
 
  const matchesFilters=(r:Doc)=>{
