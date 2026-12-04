@@ -3,13 +3,13 @@ const bankAliases:Record<string,string[]>={kanashin:['かながわ信金','か�
 const modes=['ranked','discovery','new','inventory','review','archive'] as const;
 export type Mode=typeof modes[number];
 export const DISCOVERY_LIMIT=100;
-export type Search=Filters&{mode:Mode;q:string;source:string;genre:string;structure:string;sort:string;scored:string;maxPrice?:number;minYield?:number;maxWalk?:number;rebuild?:string};
+export type Search=Filters&{mode:Mode;q:string;source:string;genre:string;structure:string;sort:string;scored:string;maxPrice?:number;minYield?:number;maxWalk?:number;rebuild?:string;pending?:boolean};
 const sources=['all','notion','muse','terass','terass_house','cgs','estateboard','daiwa','ai_observation'];
 export function searchParams(url:string):Search{
  const u=new URL(url),p=u.searchParams;const f=parseFilters(url);
  const mode=p.get('mode') as Mode;const source=p.get('source')??'all';
  const positive=(key:string,max:number)=>{const raw=p.get(key);const v=Number(raw);return raw&&Number.isFinite(v)&&v>0&&v<=max?v:undefined};
- return {...f,bank:p.has('bank')?f.bank:'all',mode:(mode==='ranked'||mode==='archive')&&(positive('maxPrice',1000000)||positive('minYield',100)||positive('maxWalk',180)||['yes','verified','hold'].includes(p.get('rebuild')??''))?'inventory':modes.includes(mode)?mode:p.get('bank')==='kanashin'?'archive':'inventory',q:(p.get('q')??'').trim().slice(0,80),source:sources.includes(source)?source:'all',genre:(p.get('genre')??'').trim().slice(0,40),structure:(p.get('structure')??'').trim().slice(0,40),sort:p.get('sort')==='price'?'price':p.get('sort')==='new'||(!p.has('sort')&&mode==='new')?'new':'score',scored:['yes','no'].includes(p.get('scored')??'')?p.get('scored')!:'all',...(positive('maxPrice',1000000)?{maxPrice:positive('maxPrice',1000000)}:{}),...(positive('minYield',100)?{minYield:positive('minYield',100)}:{}),...(positive('maxWalk',180)?{maxWalk:positive('maxWalk',180)}:{}),...(['yes','verified','hold'].includes(p.get('rebuild')??'')?{rebuild:p.get('rebuild')!}:{})};
+ return {...f,pending:p.get('pending')==='1',bank:p.has('bank')?f.bank:'all',mode:(mode==='ranked'||mode==='archive')&&(positive('maxPrice',1000000)||positive('minYield',100)||positive('maxWalk',180)||['yes','verified','hold'].includes(p.get('rebuild')??''))?'inventory':modes.includes(mode)?mode:p.get('bank')==='kanashin'?'archive':'inventory',q:(p.get('q')??'').trim().slice(0,80),source:sources.includes(source)?source:'all',genre:(p.get('genre')??'').trim().slice(0,40),structure:(p.get('structure')??'').trim().slice(0,40),sort:p.get('sort')==='price'?'price':p.get('sort')==='new'||(!p.has('sort')&&mode==='new')?'new':'score',scored:['yes','no'].includes(p.get('scored')??'')?p.get('scored')!:'all',...(positive('maxPrice',1000000)?{maxPrice:positive('maxPrice',1000000)}:{}),...(positive('minYield',100)?{minYield:positive('minYield',100)}:{}),...(positive('maxWalk',180)?{maxWalk:positive('maxWalk',180)}:{}),...(['yes','verified','hold'].includes(p.get('rebuild')??'')?{rebuild:p.get('rebuild')!}:{})};
 }
 const path=(k:string)=>"json_extract(CASE WHEN json_valid(raw_json) THEN raw_json ELSE '{}' END,'$.notion.\""+k+"\"')";
 const bank=path('融資候補銀行'),score=path('総合点'),stage=path('パイプライン段階'),sale=path('販売確認'),status=path('ステータス');
@@ -69,7 +69,7 @@ export function liveSql(f:Search){
   const cte="WITH ranked_input AS (SELECT r.*,i.canonical_id,i.identity_state,i.matched_source_id,"+rankScore+" AS effective_score,CASE WHEN "+safeScore('r.total_score')+" IS NULL THEN "+rankPrelim('r','score_json')+" END AS preliminary_json,"+rankPrelim('r','rank')+" AS preliminary_rank FROM v_rank_active r JOIN v_property_rank_identity i ON i.list=r.list AND i.rid=r.rid), r AS (SELECT *,ROW_NUMBER() OVER(PARTITION BY canonical_id ORDER BY effective_score DESC,pos,rid) AS rn FROM ranked_input WHERE "+w+")";
   return {args,count:cte+' SELECT count(*) n FROM r WHERE rn=1',rows:cte+" SELECT COALESCE(NULLIF(property_id,''),rid) AS id,'ranking' AS source,name,address,station,kind AS genre,price AS price_text,yield AS yield_text,structure,built AS built_text,effective_score AS score,CASE WHEN total_score IS NULL THEN COALESCE(preliminary_rank,rank) ELSE rank END AS rank,preliminary_json,ai_status,top_risk,notion_url AS notion_page,drive_url,run_at AS last_seen,canonical_id,identity_state,matched_source_id,raw_json FROM r WHERE rn=1 ORDER BY "+(f.sort==='new'?'run_at DESC,effective_score DESC':'effective_score DESC,run_at DESC')+",id LIMIT ? OFFSET ?"};
  }
- let w="status='active' AND price_man>0";
+ let w=f.pending&&f.mode==='inventory'?"status='hold' AND source='ai_observation' AND price_man>0":"status='active' AND price_man>0";
  if(f.mode==='new')w+=" AND first_seen>=date('now','+9 hours','-1 day')";
  if(f.maxPrice){w+=" AND price_man<=?";args.push(f.maxPrice)}
  if(f.minYield){w+=" AND gross_yield>=?";args.push(f.minYield)}
