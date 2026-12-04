@@ -161,7 +161,7 @@ function archiveTitle(c:ReturnType<typeof cards>[number]){
 }
 
 function liveMarketPanel(){
- return '<details class="market-panel" data-live-market><summary>売出事例・成約事例（自動取得）</summary><div data-market-output aria-live="polite">開くと統一DBから取得します。</div><button type="button" data-market-reload>最新事例を再取得</button></details>';
+ return '<details class="market-panel" data-live-market><summary>市場分析：需給・滞留・売出／成約事例</summary><div data-market-output aria-live="polite">開くと統一DBから取得します。</div><button type="button" data-market-reload>最新事例を再取得</button></details>';
 }
 
 function motozukeBar(raw:D){
@@ -261,8 +261,24 @@ async function loadMarket(panel,force=false){
  if(!response.ok)throw Error('query');
  const d=await response.json();out.replaceChildren();append(out,'p',d.note||'');
  if(d.status!=='ok'){panel.dataset.loaded='1';return}
+ append(out,'h3','需給・掲載滞留');
+ const market=d.market;
+ if(!market){append(out,'p','需給・滞留：取得できませんでした。事例一覧の件数を市場件数として使いません。')}
+ else {
+  const w=market.window, s=market.supply, y=market.demand, a=market.duration;
+  append(out,'p',w.from+' ～ '+w.through+'（日本時間・'+w.days+'日）／'+market.scope+'・同一種別'+(d.sold_broad?'（成約はその他分類・用途混在）':''));
+  append(out,'p','供給：期間内に観測した掲載中 '+fmt(s.active_seen,'件')+' ｜ 公開日を確認できた新規売出 '+fmt(s.published_new,'件')+' ｜ 公開日不明で初観測 '+fmt(s.first_observed_no_publish_date,'件'));
+  append(out,'p','記録媒体：'+(s.sources||'未確認')+' ｜ 最終観測 '+(s.latest_observed||'未確認')+'。DBの観測範囲であり、全市場・現在の在庫を保証しません。');
+  append(out,'p','需要：確認済みREINS成約 '+fmt(y.confirmed_sold,'件')+' ｜ 掲載終了扱いの観測 '+fmt(y.ended_observed,'件')+'（成約とは別） ｜ 成約不明の終了 '+fmt(y.ended_unconfirmed,'件'));
+  append(out,'p','推定需要 '+fmt(y.estimated,'件')+' ｜ 同じ期間・対象で重複を除ける場合のみ「成約確認＋成約不明の終了×50%」。成約DBの市区町村内最新 '+(y.latest_city_sale||'未確認')+'。');
+  append(out,'p','掲載滞留：公開日→最終観測 平均 '+fmt(a.initial_date_mean_days,'日')+'（'+fmt(a.initial_date_n,'件')+'） ｜ 公開日不明の初観測→最終観測の下限 平均 '+fmt(a.observed_lower_mean_days,'日')+'（'+fmt(a.observed_lower_n,'件')+'）。売却に要した日数とは異なります。');
+  append(out,'p','90日以上の滞留：公開日基準 '+fmt(a.known_over_90,'件')+' ｜ 観測下限で90日以上 '+fmt(a.observed_over_90,'件')+'。売出日から成約日までの実日数は未確認。');
+ }
+
  for(const [label,rows] of [['売出事例（登録情報）',d.listing],['成約事例（REINS）'+(d.sold_broad?'・その他分類／用途混在':''),d.sold]]){
   append(out,'h3',label+' '+rows.length+'件');
+  const summary=d.price_samples?.[label.startsWith('成約')?'sold':'listing'];
+  if(summary?.n)append(out,'p','表示事例の坪単価：25%点 '+fmt(summary.p25,'万円/坪')+' ｜ 中央値 '+fmt(summary.median,'万円/坪')+' ｜ 75%点 '+fmt(summary.p75,'万円/坪')+'（'+fmt(summary.n,'件')+'。絞った事例の統計で、市場全体の相場ではありません）');
   if(!rows.length){append(out,'p','一致する事例なし。別種別や他地域で補いません。');continue}
   const dates=rows.map(r=>r.event_date).filter(Boolean).sort();
   if(dates.length){append(out,'p','表示事例の日付：'+dates[0]+' ～ '+dates[dates.length-1]+(label.startsWith('成約')?'（成約日。最新市場を保証しません）':'（DB観測日）'));if(label.startsWith('成約')&&Date.now()-Date.parse(dates[dates.length-1])>90*86400000)append(out,'p','注意：表示成約事例の最新日が90日超前です。追加調査が必要です。');}

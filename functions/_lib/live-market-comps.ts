@@ -1,3 +1,4 @@
+import {marketPriceSample,marketVolumes} from './market-window';
 type D=Record<string,unknown>;
 const str=(x:unknown)=>typeof x==='string'?x.trim():'';
 const positive=(x:unknown)=>typeof x==='number'&&Number.isFinite(x)&&x>0?x:null;
@@ -49,6 +50,7 @@ export async function queryMarketComps(db:D1Database,row:D){
  const listSql="SELECT property_id AS record_id,name,source,source_url,genre,city,town,station,walk_min,built_year,structure,price_man,gross_yield,land_m2,building_m2,last_seen AS event_date FROM properties WHERE status='active' AND pref=? AND city=? AND genre IN ("+g.map(()=>'?').join(',')+") AND price_man>0 AND property_id<>? AND (?='' OR COALESCE(source_url,'')<>?) ORDER BY "+order+" LIMIT 100";
  const soldSql="SELECT comp_id AS record_id,source,source_url,genre,city,town,station,walk_min,built_year,structure,price_man,gross_yield,land_m2,building_m2,deal_date AS event_date FROM comps WHERE kind='sold' AND pref=? AND city=? AND genre=? AND price_man>0 ORDER BY "+order+" LIMIT 100";
  const run=async(sql:string,args:unknown[])=>{const res=await db.prepare(sql).bind(...args).all<D>();if(!res.success)throw Error('market_query_failed');return res.results??[]};
- const [a,b]=await Promise.all([run(listSql,[t.pref,t.city,...g,t.id,t.url,t.url,...sortArgs]),run(soldSql,[t.pref,t.city,sc,...sortArgs])]);
- return {status:'ok',target:t,listing:sample(a,t,'listing'),sold:sample(b,t,'sold'),listing_sample:a.length,sold_sample:b.length,sold_category:sc,sold_broad:sc==='all_other'||sc==='some_other',note:'同一市区町村・種別を基本に町名、面積、築年で近い順。最大10件ずつ。売出はDB上のactiveで現況保証なし。成約の一棟その他・区分その他は用途混在の参考事例。坪単価は物件総額÷面積で土地単体の地価ではありません。'};
+ const [a,b,market]=await Promise.all([run(listSql,[t.pref,t.city,...g,t.id,t.url,t.url,...sortArgs]),run(soldSql,[t.pref,t.city,sc,...sortArgs]),marketVolumes(db,t,g,sc).catch(()=>null)]);
+ const listing=sample(a,t,'listing'),closed=sample(b,t,'sold');
+ return {status:'ok',target:t,listing,sold:closed,market,price_samples:{listing:marketPriceSample(listing),sold:marketPriceSample(closed)},listing_sample:a.length,sold_sample:b.length,sold_category:sc,sold_broad:sc==='all_other'||sc==='some_other',note:'同一市区町村・種別を基本に町名、面積、築年で近い順。最大10件ずつ。売出はDB上のactiveで現況保証なし。成約の一棟その他・区分その他は用途混在の参考事例。坪単価は物件総額÷面積で土地単体の地価ではありません。'};
 }
