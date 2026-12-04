@@ -4,6 +4,7 @@ import { propertyLoginPage } from '../_lib/property-login';
 import { d1Store, renderReport, REPORT_KEY } from '../_lib/kanashin';
 import { searchParams,liveSearch,liveSearchPage,liveGet,sourceStats,propertyDetailRow } from '../_lib/unified-properties';
 import { archiveRows,linkArchiveIdentity,renderUnified,renderPropertyCards,attachVerifiedContacts } from '../_lib/unified-property-render';
+import { listTrackerItems,renderFavoriteTrackerPage } from '../_lib/favorite-tracker';
 interface Env extends AuthEnv { TCC_STATE?: KVNamespace; HIRO_DATA?: D1Database }
 const UI_VERSION='property-login-form-20261203-v3';
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
@@ -24,7 +25,23 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
    return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Property-UI-Version':'kodate-batch-20261202-v1','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
  }
 
- const filters=searchParams(request.url);const params=new URL(request.url).searchParams;const detailId=params.get('detailId')??'';const detailSource=params.get('detailSource')??'';if(detailId&&detailSource==='archive'){filters.mode='archive';filters.bank='kanashin';filters.page=1;filters.area='all';filters.q='';}
+ const filters=searchParams(request.url);const params=new URL(request.url).searchParams;
+ if(params.get('mode')==='tracker'){
+   if(!env.HIRO_DATA)return jsonResponse({error:'master_unavailable'},503);
+   try{
+     const sig=params.get('signal')??'';
+     const area=params.get('area')??'all';
+     const hideEnded=params.get('hideEnded')==='1';
+     const sort=params.get('sort')??'score';
+     const items=await listTrackerItems(env.HIRO_DATA,{signal:sig,area,hideEnded,sort});
+     const trackerHtml=renderFavoriteTrackerPage(items,{signal:sig,area,hideEnded,sort});
+     return new Response(trackerHtml,{headers:{
+       'X-Property-UI-Version':UI_VERSION,'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive',
+       'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+     }});
+   }catch{return jsonResponse({error:'tracker_query_failed'},503)}
+ }
+ const detailId=params.get('detailId')??'';const detailSource=params.get('detailSource')??'';if(detailId&&detailSource==='archive'){filters.mode='archive';filters.bank='kanashin';filters.page=1;filters.area='all';filters.q='';}
  if(!env.HIRO_DATA)return jsonResponse({error:'master_unavailable'},503);
  const fragment=params.get('fragment')==='1';
  if(!fragment)filters.page=1;

@@ -1,0 +1,128 @@
+import {describe,expect,it} from 'vitest';
+import {computeAutoSignal,listTrackerItems,renderFavoriteTrackerPage,upsertTrackerItem} from '../favorite-tracker';
+import {onRequestGet as trackerGet,onRequestPost as trackerPost} from '../../api/favorite-tracker';
+import {onRequestPost as kanashinMcpPost} from '../../api/kanashin-mcp';
+
+function mockTrackerDb(){
+ const trackerRows:Record<string,unknown>[]=[];
+ const joinedRows:Record<string,unknown>[]=[
+  {
+   canonical_id:'ad:https://suumo.jp/tokyo/1',source_id:'terass_house:1',source:'property',label:'東京都羽村市戸建',fav_at:'2026-12-04T00:00:00Z',
+   doc_req_status:'sent',doc_req_note:'送信済',relay_status:'email_sent',
+   motozuke_json:JSON.stringify({company:'(株)東京ホーム',phone:'03-1111-2222',email:'info@tokyo.example'}),
+   relay_board_url:'https://app.notion.com/p/board1',
+   offer_tbl_status:'negotiating',offer_tbl_price:650,offer_conditions:'現金・現況有姿',
+   t_signal:'green',t_grip:'gripped',t_inv:'available',t_doc:'received',t_offer:'negotiating',t_offer_price:650,t_floor:680,
+   t_price_note:'680万まで減額可と回答',t_rivals:0,t_rivals_note:'先行買付なし',t_deadline:'2026-12-20 17:00',t_deadline_note:'年内決済希望',
+   t_email_status:'sent',t_email_to:'info@tokyo.example',
+   p_name:'羽村市双葉町 戸建',p_address:'東京都羽村市双葉町3',p_pref:'東京都',p_station:'東福生駅',p_walk:8,p_price:780,p_yield:12.5,p_built:1985,p_structure:'木造',p_genre:'戸建',p_status:'active',p_url:'https://suumo.jp/tokyo/1',p_score:78.5,
+  },
+  {
+   canonical_id:'ad:https://suumo.jp/kanagawa/2',source_id:'terass_house:2',source:'property',label:'横浜市南区大岡戸建',fav_at:'2026-12-04T00:00:00Z',
+   doc_req_status:'hold',doc_req_note:'保留',relay_status:'relayed_to_ai',
+   motozuke_json:JSON.stringify({company:'(株)WiseRoom',phone:'090-0000-0000',email:'a@wiseroom.example'}),
+   p_name:'横浜市南区大岡 戸建',p_address:'神奈川県横浜市南区大岡1',p_pref:'神奈川県',p_station:'弘明寺駅',p_walk:11,p_price:890,p_yield:10.2,p_built:1992,p_structure:'鉄骨',p_genre:'戸建',p_status:'active',p_url:'https://suumo.jp/kanagawa/2',p_score:64.0,
+   t_rivals:2,t_rivals_note:'先行2件',t_inv:'ended',
+  },
+ ];
+ return {
+  prepare(sql:string){
+   const bound:{args:unknown[]}={args:[]};
+   return {
+    bind(...args:unknown[]){bound.args=args;return this},
+    async all(){
+     if(sql.includes('WITH targets AS'))return {success:true,results:joinedRows};
+     if(sql.includes('FROM property_favorite_tracker WHERE canonical_id=?'))return {success:true,results:trackerRows.filter(x=>x.canonical_id===bound.args[0])};
+     return {success:true,results:[]};
+    },
+    async first(){const r=await this.all();return r.results[0]??null},
+    async run(){
+     if(sql.includes('INSERT INTO property_favorite_tracker')){
+      const rec={
+       canonical_id:bound.args[0],source_id:bound.args[1],label:bound.args[2],signal:bound.args[3],
+       grip_status:bound.args[4],inventory_status:bound.args[5],doc_status:bound.args[6],offer_status:bound.args[7],
+       offer_price_man:bound.args[8],seller_floor_man:bound.args[9],price_negotiation_note:bound.args[10],
+       rival_offers_count:bound.args[11],rival_offers_note:bound.args[12],deadline_at:bound.args[13],deadline_note:bound.args[14],
+       updated_by:bound.args[21],updated_at:bound.args[22],
+      };
+      const idx=trackerRows.findIndex(x=>x.canonical_id===rec.canonical_id);
+      if(idx>=0)trackerRows[idx]=rec;else trackerRows.push(rec);
+     }
+     return {success:true,meta:{changes:1}};
+    },
+   };
+  },
+ } as unknown as D1Database;
+}
+
+describe('favorite progress tracker page, API, and MCP tools',()=>{
+ it('computes green/yellow/red signal and sorts items by score DESC',async()=>{
+  expect(computeAutoSignal({inventory_status:'ended',grip_status:'closed',doc_status:'received',offer_status:'none',rival_offers_count:0,deadline_at:''})).toBe('red');
+  expect(computeAutoSignal({inventory_status:'available',grip_status:'gripped',doc_status:'received',offer_status:'negotiating',rival_offers_count:0,deadline_at:'2099-01-01'})).toBe('green');
+  expect(computeAutoSignal({inventory_status:'available',grip_status:'checking',doc_status:'email_sent',offer_status:'none',rival_offers_count:1,deadline_at:'2099-01-01'})).toBe('yellow');
+
+  const db=mockTrackerDb();
+  const items=await listTrackerItems(db,{sort:'score'});
+  expect(items.length).toBe(2);
+  expect(items[0].score).toBe(78.5);
+  expect(items[0].signal).toBe('green');
+  expect(items[0].seller_floor_man).toBe(680);
+  expect(items[1].score).toBe(64.0);
+  expect(items[1].signal).toBe('red');
+
+  const html=renderFavoriteTrackerPage(items,{signal:'',area:'all',hideEnded:false,sort:'score'});
+  expect(html).toContain('お気に入り物件 進捗・買付・タイムリミット一覧表');
+  expect(html).toContain('78.5点');
+  expect(html).toContain('680万円');
+  expect(html).toContain('東福生駅');
+  expect(html).toContain('木造');
+  expect(html).toContain('row-green');
+  expect(html).toContain('row-red');
+ });
+
+ it('supports owner API and kanashin-mcp property_tracker_list / property_tracker_update',async()=>{
+  const db=mockTrackerDb();
+  const ownerToken='fixture-owner-key-at-least-24-characters';
+  const mcpToken='fixture-kanashin-mcp-token-at-least-32-chars';
+
+  const getRes=await trackerGet({
+   request:new Request('https://cloud-local-task-dashboard.pages.dev/api/favorite-tracker',{headers:{Authorization:'Bearer '+ownerToken}}),
+   env:{TCC_ACCESS_TOKEN:ownerToken,HIRO_DATA:db},
+  } as never);
+  expect(getRes.status).toBe(200);
+  const gData=await getRes.json() as {count:number};
+  expect(gData.count).toBe(2);
+
+  const postRes=await trackerPost({
+   request:new Request('https://cloud-local-task-dashboard.pages.dev/api/favorite-tracker',{
+    method:'POST',
+    headers:{Authorization:'Bearer '+ownerToken,Origin:'https://cloud-local-task-dashboard.pages.dev','Content-Type':'application/json'},
+    body:JSON.stringify({canonical_id:'ad:https://suumo.jp/tokyo/1',grip_status:'gripped',inventory_status:'available',doc_status:'received',offer_status:'negotiating',offer_price_man:650,seller_floor_man:680,rival_offers_count:1,deadline_at:'2026-12-10 17:00'}),
+   }),
+   env:{TCC_ACCESS_TOKEN:ownerToken,HIRO_DATA:db},
+  } as never);
+  expect(postRes.status).toBe(200);
+
+  const saved=await upsertTrackerItem(db,{canonicalId:'ad:https://suumo.jp/kanagawa/2',inventoryStatus:'available',gripStatus:'gripped',docStatus:'received',offerStatus:'accepted',sellerFloorMan:750,rivalOffersCount:0,updatedBy:'muse'},'muse');
+  expect(saved.signal).toBe('green');
+  expect(saved.seller_floor_man).toBe(750);
+
+  const mcpEnv={KANASHIN_MCP_TOKEN:mcpToken,TCC_STATE:{},HIRO_DATA:db};
+  const mcpCall=(body:unknown)=>kanashinMcpPost({
+   request:new Request('https://cloud-local-task-dashboard.pages.dev/api/kanashin-mcp',{
+    method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+mcpToken},body:JSON.stringify(body),
+   }),env:mcpEnv,
+  } as never);
+
+  const listRes=await mcpCall({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'property_tracker_list',arguments:{sort:'score'}}});
+  expect(listRes.status).toBe(200);
+  const listTxt=(await listRes.json() as {result:{content:{text:string}[]}}).result.content[0].text;
+  expect(listTxt).toContain('羽村市双葉町 戸建');
+
+  const updRes=await mcpCall({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'property_tracker_update',arguments:{canonicalId:'ad:https://suumo.jp/tokyo/1',sellerFloorMan:660,rivalOffersCount:0,updatedBy:'dots'}}});
+  expect(updRes.status).toBe(200);
+  const updTxt=(await updRes.json() as {result:{content:{text:string}[]}}).result.content[0].text;
+  expect(updTxt).toContain('"seller_floor_man":660');
+  expect(updTxt).toContain('"updated_by":"dots"');
+ });
+});
