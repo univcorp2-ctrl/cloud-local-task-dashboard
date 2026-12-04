@@ -1,4 +1,5 @@
 import {describe,expect,it} from 'vitest';
+import {JSDOM} from 'jsdom';
 import {computeAutoSignal,listTrackerItems,renderFavoriteTrackerPage,upsertTrackerItem} from '../favorite-tracker';
 import {onRequestGet as trackerGet,onRequestPost as trackerPost} from '../../api/favorite-tracker';
 import {onRequestPost as kanashinMcpPost} from '../../api/kanashin-mcp';
@@ -7,9 +8,9 @@ function mockTrackerDb(){
  const trackerRows:Record<string,unknown>[]=[];
  const joinedRows:Record<string,unknown>[]=[
   {
-   canonical_id:'ad:https://suumo.jp/tokyo/1',source_id:'terass_house:1',source:'property',label:'東京都羽村市戸建',fav_at:'2026-12-04T00:00:00Z',
+   fav_revision:3,fav_source_id:'terass_house:1',fav_source:'property',canonical_id:'ad:https://suumo.jp/tokyo/1',source_id:'terass_house:1',source:'property',label:'東京都羽村市戸建',fav_at:'2026-12-04T00:00:00Z',
    doc_req_status:'sent',doc_req_note:'送信済',relay_status:'email_sent',
-   motozuke_json:JSON.stringify({company:'(株)東京ホーム',phone:'03-1111-2222',email:'info@tokyo.example'}),
+   motozuke_json:JSON.stringify({company:'(株)東京ホーム',person:'担当A',drawing_url:'https://example.com/drawing.pdf',phone:'03-1111-2222',email:'info@tokyo.example'}),
    relay_board_url:'https://app.notion.com/p/board1',
    offer_tbl_status:'negotiating',offer_tbl_price:650,offer_conditions:'現金・現況有姿',
    t_signal:'green',t_grip:'gripped',t_inv:'available',t_doc:'received',t_offer:'negotiating',t_offer_price:650,t_floor:680,
@@ -78,6 +79,22 @@ describe('favorite progress tracker page, API, and MCP tools',()=>{
   expect(html).toContain('木造');
   expect(html).toContain('row-green');
   expect(html).toContain('row-red');
+  const dom=new JSDOM(html,{runScripts:'dangerously'});
+  const doc=dom.window.document;
+  expect(doc.querySelector('thead .select-cell')).not.toBeNull();
+  expect(doc.querySelector('.ttl a')?.getAttribute('href')).toBe('https://suumo.jp/tokyo/1');
+  expect(doc.querySelector('.links a[href="https://example.com/drawing.pdf"]')).not.toBeNull();
+  expect(doc.querySelector('.contact')?.textContent).toContain('担当A');
+  expect(doc.querySelector('td[data-label="資料請求"]')).not.toBeNull();
+  expect(doc.querySelector('td[data-label="他の買付"]')).not.toBeNull();
+  const pick=doc.querySelector<HTMLInputElement>('.pick:not(:disabled)')!;
+  expect(JSON.parse(pick.dataset.favorite!).expectedRevision).toBe(3);
+  expect(doc.querySelectorAll('.pick:disabled')).toHaveLength(1);
+  pick.click();
+  expect(doc.getElementById('selected-count')?.textContent).toBe('1件選択');
+  expect((doc.getElementById('remove-selected') as HTMLButtonElement).disabled).toBe(false);
+  dom.window.close();
+
  });
 
  it('supports owner API and kanashin-mcp property_tracker_list / property_tracker_update',async()=>{

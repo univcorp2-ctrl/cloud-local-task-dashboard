@@ -8,6 +8,12 @@ export type OfferStatus='none'|'owner_requested'|'sent'|'negotiating'|'accepted'
 
 export interface TrackerItem{
  canonical_id:string;
+ favorite_revision:number|null;
+ favorite_source_id:string;
+ favorite_source:string;
+ contact_role:string;
+ contact_person:string;
+ drawing_url:string;
  source_id:string;
  source:string;
  label:string;
@@ -122,6 +128,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
     FROM targets GROUP BY canonical_id
   )
   SELECT d.canonical_id, d.source_id, d.source, d.label, d.fav_at,
+         CASE WHEN f.selected=1 THEN f.revision END AS fav_revision, f.source_id AS fav_source_id, f.source AS fav_source,
          dr.status AS doc_req_status, dr.note AS doc_req_note,
          q.status AS relay_status, q.motozuke_json, q.notion_board_url AS relay_board_url,
          o.status AS offer_tbl_status, o.offer_price_man AS offer_tbl_price, o.financing AS offer_financing, o.conditions AS offer_conditions, o.notion_board_url AS offer_board_url, o.relay_note AS offer_note,
@@ -141,6 +148,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
            (SELECT ps.total_score FROM property_preliminary_scores ps WHERE ps.property_id=p.property_id AND ps.source_row_hash=p.row_hash ORDER BY ps.computed_at DESC LIMIT 1)
          ) AS p_score
   FROM dedup d
+  LEFT JOIN property_favorites f ON f.favorite_key=d.canonical_id
   LEFT JOIN property_favorite_document_requests dr ON dr.favorite_key=d.canonical_id
   LEFT JOIN property_relay_queue q ON q.rowid=(SELECT q2.rowid FROM property_relay_queue q2 WHERE q2.canonical_id=d.canonical_id ORDER BY q2.updated_at DESC,q2.rowid DESC LIMIT 1)
   LEFT JOIN property_purchase_offers o ON o.rowid=(SELECT o2.rowid FROM property_purchase_offers o2 WHERE o2.canonical_id=d.canonical_id ORDER BY o2.updated_at DESC,o2.rowid DESC LIMIT 1)
@@ -149,6 +157,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
     (SELECT p2.property_id FROM properties p2 WHERE p2.property_id=d.source_id LIMIT 1),
     (SELECT p3.property_id FROM properties p3 WHERE 'ad:'||p3.source_url=d.canonical_id ORDER BY CASE p3.source WHEN 'notion' THEN 0 ELSE 1 END, p3.last_seen DESC LIMIT 1)
   )
+  WHERE (f.selected IS NULL OR f.selected=1 OR o.status IN ('sent','negotiating','accepted','owner_requested') OR t.offer_status IN ('sent','negotiating','accepted','owner_requested'))
   LIMIT ?
  `;
  const res=await db.prepare(sql).bind(limit).all<Doc>();
@@ -173,12 +182,22 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
   const computedSignal=computeAutoSignal({inventory_status,grip_status,doc_status,offer_status,rival_offers_count,deadline_at});
   const signal:TrackerSignal=VALID_SIGNALS.has(str(r.t_signal))?(str(r.t_signal) as TrackerSignal):computedSignal;
 
-  const motozuke_company=str(mz.company)||str(raw['掲載会社商号'])||str(raw['company_name'])||str(notion['元付会社'])||str(notion['仲介会社']);
-  const motozuke_phone=str(mz.phone)||str(raw['元付電話'])||str(raw['company_propertyContactPhone'])||str(raw['company_contactPhone'])||str(notion['電話番号']);
-  const motozuke_email=str(r.t_email_to)||str(mz.email)||str(raw['元付メール'])||str(raw['company_propertyContactEmail'])||str(raw['company_contactEmail'])||str(notion['メールアドレス']);
+  const explicitCompany=str(mz.company)||str(notion['元付会社'])||str(raw['元付会社']);
+  const listedCompany=str(raw['掲載会社商号'])||str(raw['sender.companyName'])||str(raw.company_name)||str(notion['仲介会社'])||str(notion['会社名']);
+  const explicitPhone=str(mz.phone)||str(raw['元付電話'])||str(notion['元付電話']);
+  const explicitEmail=str(mz.email)||str(raw['元付メール']);
+  const useExplicit=!!(explicitCompany&&(explicitPhone||explicitEmail));
+  const motozuke_company=useExplicit?explicitCompany:listedCompany||explicitCompany;
+  const motozuke_phone=useExplicit?explicitPhone:!listedCompany?'':str(raw['sender.companyTel'])||str(raw['sender.tel'])||str(raw.company_propertyContactPhone)||str(raw.company_contactPhone)||str(raw.company_mainPhone)||str(notion['電話番号']);
+  const motozuke_email=useExplicit?explicitEmail:!listedCompany?'':str(raw['sender.email'])||str(raw.company_propertyContactEmail)||str(raw.company_contactEmail)||str(raw.company_mainEmail)||str(notion['メールアドレス']);
+  const contact_person=useExplicit?str(mz.person)||str(raw['元付担当者']):!listedCompany?'':str(raw.company_propertyContactName)||str(notion['担当者']);
+  const contact_role=useExplicit?'元付（登録情報）':listedCompany?'掲載・取扱会社（取引態様未確認）':explicitCompany?'元付・連絡先要確認':'連絡先未確認';
+  const drawing_url=safeHref(str(mz.drawing_url)||str(raw['販売図面PDFURL'])||str(raw['販売図面']));
 
   return {
    canonical_id:str(r.canonical_id),
+   favorite_revision:num(r.fav_revision),favorite_source_id:str(r.fav_source_id),favorite_source:str(r.fav_source),
+   contact_role,contact_person,drawing_url,
    source_id:str(r.source_id),
    source:str(r.source)||'property',
    label,
@@ -211,7 +230,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
    deadline_at,
    deadline_note:str(r.t_deadline_note),
    auto_email_status:str(r.t_email_status)||'not_sent',
-   auto_email_to:motozuke_email,
+   auto_email_to:str(r.t_email_to)||motozuke_email,
    auto_email_sent_at:str(r.t_email_sent_at),
    last_mail_summary:str(r.t_mail_summary)||str(r.doc_req_note)||str(r.offer_note),
    last_mail_at:str(r.t_mail_at),
@@ -353,7 +372,9 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
   return '/api/private-kanashin?'+u.toString();
  };
  const rowsHtml=items.map(x=>{
-  const href=safeHref(x.source_url);
+  const adHref=safeHref(x.source_url);
+  const documentHref=safeHref(x.drawing_url);
+  const href=adHref||documentHref||safeHref(x.notion_page)||safeHref(x.notion_board_url);
   const boardHref=safeHref(x.notion_board_url);
   const scoreHtml=x.score!==null?'<span class="sc '+(x.score>=70?'sc-hi':x.score>=55?'sc-mid':'sc-lo')+'">'+esc(x.score.toFixed(1))+'点</span>':'<span class="sc sc-na">未採点</span>';
   const walkTxt=x.walk_min!==null?'徒歩'+x.walk_min+'分':'徒歩?';
@@ -371,6 +392,8 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
    dlCls=Number.isFinite(dMs)&&dMs<=48*3600*1000?'bd-r':Number.isFinite(dMs)&&dMs<=5*86400*1000?'bd-y':'bd-g';
   }
   const emailBadge=x.auto_email_status==='sent'?'<span class="bd bd-g">自動送信済</span>':x.motozuke_email?'<span class="bd bd-y">メール特定済</span>':'<span class="bd bd-na">メール未特定</span>';
+  const contactHtml='<div class="contact"><b>'+esc(x.contact_role)+'</b><div>'+esc(x.motozuke_company||'会社名未確認')+' / '+esc(x.contact_person||'担当者未確認')+'</div><div>'+(x.motozuke_phone?'<a href="tel:'+esc(x.motozuke_phone.replace(/[^0-9+]/g,''))+'">'+esc(x.motozuke_phone)+'</a>':'電話未確認')+' / '+(x.motozuke_email&&/^[^\\s@]+@[^\\s@]+$/.test(x.motozuke_email)?'<a href="mailto:'+esc(x.motozuke_email)+'">'+esc(x.motozuke_email)+'</a>':'メール未確認')+'</div></div>';
+  const selection=esc(JSON.stringify({key:x.canonical_id,id:x.favorite_source_id,source:x.favorite_source,expectedRevision:x.favorite_revision,selected:false}));
   const dataAttr=esc(JSON.stringify({
    canonical_id:x.canonical_id,label:x.label,signal:x.signal,grip_status:x.grip_status,inventory_status:x.inventory_status,
    doc_status:x.doc_status,offer_status:x.offer_status,offer_price_man:x.offer_price_man,seller_floor_man:x.seller_floor_man,
@@ -378,18 +401,19 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
    deadline_at:x.deadline_at,deadline_note:x.deadline_note
   }));
   return '<tr class="row-'+x.signal+'">'+
-   '<td><span class="sig sig-'+x.signal+'">'+esc(SIG_LABEL[x.signal])+'</span><div class="sub">'+esc(GRIP_LABEL[x.grip_status])+'</div></td>'+
-   '<td class="num">'+scoreHtml+'</td>'+
-   '<td><div class="ttl">'+(href?'<a target="_blank" rel="noopener noreferrer" href="'+esc(href)+'">'+esc(x.label)+'</a>':esc(x.label))+'</div>'+
+   '<td class="select-cell"><input type="checkbox" class="pick" aria-label="'+esc(x.label)+'を選択" data-favorite="'+selection+'" '+(x.favorite_revision===null?'disabled':'')+'></td>'+
+   '<td data-label="信号"><span class="sig sig-'+x.signal+'">'+esc(SIG_LABEL[x.signal])+'</span><div class="sub">'+esc(GRIP_LABEL[x.grip_status])+'</div></td>'+
+   '<td class="num" data-label="点数">'+scoreHtml+'</td>'+
+   '<td class="property-cell"><div class="ttl">'+(href?'<a target="_blank" rel="noopener noreferrer" href="'+esc(href)+'">'+esc(x.label)+'</a>':esc(x.label))+'</div>'+
      '<div class="spec"><span class="area">'+esc(x.area)+'</span> '+esc(x.station||'駅未確認')+' / '+esc(walkTxt)+' / <b>'+esc(priceTxt)+'</b> / <b>'+esc(yieldTxt)+'</b> / '+esc(builtTxt)+' / '+esc(structTxt)+'</div>'+
-     (x.motozuke_company||x.motozuke_phone||x.motozuke_email?'<div class="sub">元付：'+esc(x.motozuke_company||'不明')+(x.motozuke_phone?' ／ '+esc(x.motozuke_phone):'')+(x.motozuke_email?' ／ '+esc(x.motozuke_email):'')+'</div>':'')+
+     '<div class="links">'+(adHref?'<a target="_blank" rel="noopener noreferrer" href="'+esc(adHref)+'">元広告 ↗</a>':'<span>元広告未取得</span>')+(documentHref?' <a target="_blank" rel="noopener noreferrer" href="'+esc(documentHref)+'">販売図面 ↗</a>':' <span>図面URL未取得</span>')+'</div>'+contactHtml+
    '</td>'+
-   '<td><span class="bd '+(x.inventory_status==='available'?'bd-g':x.inventory_status==='ended'?'bd-r':'bd-y')+'">'+esc(INV_LABEL[x.inventory_status])+'</span></td>'+
-   '<td><span class="bd '+(x.doc_status==='received'?'bd-g':x.doc_status==='hold'||x.doc_status==='not_sent'?'bd-r':'bd-y')+'">'+esc(DOC_LABEL[x.doc_status])+'</span><div class="sub">'+emailBadge+'</div></td>'+
-   '<td><span class="bd '+(x.offer_status==='accepted'?'bd-g':x.offer_status==='rejected'?'bd-r':x.offer_status==='none'?'bd-na':'bd-y')+'">'+esc(OFF_LABEL[x.offer_status])+'</span> '+offerPriceTxt+floorTxt+(x.price_negotiation_note?'<div class="sub">'+esc(x.price_negotiation_note.slice(0,60))+'</div>':'')+'</td>'+
-   '<td><span class="bd '+rivalCls+'">'+esc(rivalTxt)+'</span>'+(x.rival_offers_note?'<div class="sub">'+esc(x.rival_offers_note)+'</div>':'')+'</td>'+
-   '<td>'+(x.deadline_at?'<span class="bd '+dlCls+'">'+esc(x.deadline_at.slice(0,16))+'</span>':'<span class="bd bd-na">期限なし</span>')+(x.deadline_note?'<div class="sub">'+esc(x.deadline_note)+'</div>':'')+'</td>'+
-   '<td><button type="button" class="ebtn" data-item="'+dataAttr+'">更新</button>'+(boardHref?' <a class="elink" target="_blank" rel="noopener noreferrer" href="'+esc(boardHref)+'">ボード</a>':'')+'</td>'+
+   '<td data-label="在庫"><span class="bd '+(x.inventory_status==='available'?'bd-g':x.inventory_status==='ended'?'bd-r':'bd-y')+'">'+esc(INV_LABEL[x.inventory_status])+'</span></td>'+
+   '<td data-label="資料請求"><span class="bd '+(x.doc_status==='received'?'bd-g':x.doc_status==='hold'||x.doc_status==='not_sent'?'bd-r':'bd-y')+'">'+esc(DOC_LABEL[x.doc_status])+'</span><div class="sub">'+emailBadge+'</div></td>'+
+   '<td data-label="買付・価格確認"><span class="bd '+(x.offer_status==='accepted'?'bd-g':x.offer_status==='rejected'?'bd-r':x.offer_status==='none'?'bd-na':'bd-y')+'">'+esc(OFF_LABEL[x.offer_status])+'</span> '+offerPriceTxt+(floorTxt||'<div class="sub">減額ライン未確認</div>')+(x.price_negotiation_note?'<div class="sub">'+esc(x.price_negotiation_note.slice(0,60))+'</div>':'')+'</td>'+
+   '<td data-label="他の買付"><span class="bd '+rivalCls+'">'+esc(rivalTxt)+'</span>'+(x.rival_offers_note?'<div class="sub">'+esc(x.rival_offers_note)+'</div>':'')+'</td>'+
+   '<td data-label="期限">'+(x.deadline_at?'<span class="bd '+dlCls+'">'+esc(x.deadline_at.slice(0,16))+'</span>':'<span class="bd bd-na">期限なし</span>')+(x.deadline_note?'<div class="sub">'+esc(x.deadline_note)+'</div>':'')+'</td>'+
+   '<td class="action-cell"><button type="button" class="ebtn" data-item="'+dataAttr+'">更新</button>'+(boardHref?' <a class="elink" target="_blank" rel="noopener noreferrer" href="'+esc(boardHref)+'">ボード</a>':'')+'</td>'+
   '</tr>';
  }).join('');
 
@@ -434,6 +458,37 @@ dialog h2{margin:0 0 10px;font-size:17px}.fg{display:grid;grid-template-columns:
 .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .acts button{padding:8px 14px;border-radius:8px;border:1px solid #b6c6c1;font-weight:700;cursor:pointer}
 .acts .save{background:#0f5c56;color:#fff;border-color:#0f5c56}
+.bulk{position:sticky;top:0;z-index:5;background:#fff;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px;border:1px solid #d5dfdc;border-radius:10px}
+.bulk button{min-height:44px;font-size:15px;font-weight:700;border:1px solid #0f5c56;border-radius:8px;background:#fff;color:#0f5c56;padding:8px}
+.bulk button:disabled{opacity:.55}.pick,#select-all{width:22px;height:22px;accent-color:#0f5c56}
+.tbl-wrap{overflow:auto;max-height:72vh;max-height:72dvh;overscroll-behavior:contain}
+thead{position:sticky;top:0;z-index:3;background:#eef4f2}
+th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.contact a{color:#075985;text-decoration:underline}.links span{color:#52645e}.contact{font-size:13px}
+.ttl a{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:700px){
+ body{font-size:16px}.wrap{padding:8px}.top{padding:10px}.top h1{font-size:19px}.top .sub{font-size:13px}
+ .kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.kpi{padding:6px}.kpi span{font-size:12px}.kpi b{font-size:18px}
+ .bar{padding:8px;gap:5px}.bar a{font-size:14px;padding:8px;min-height:40px}.bar .sep{display:none}
+ .bulk{position:static}.tbl-wrap{max-height:76vh;max-height:76dvh;overflow-y:auto;overflow-x:hidden}
+ table,tbody{display:block;width:100%;min-width:0}thead{display:block;position:sticky;top:0;z-index:4}
+ thead tr{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center}
+ thead th{display:none;position:static;font-size:15px;padding:10px 6px}
+ thead .select-cell,thead .property-head{display:block}
+ tbody tr{display:grid;grid-template-columns:40px repeat(2,minmax(0,1fr));padding:10px 8px;gap:6px 8px;border-bottom:2px solid #cbd7d3}
+ tbody td{padding:0;min-width:0;border:0;font-size:15px;overflow-wrap:anywhere}
+ tbody .select-cell{grid-column:1;grid-row:1;padding:4px 0}
+ tbody .property-cell{grid-column:2/-1;grid-row:1}
+ tbody td[data-label="信号"]{grid-column:2;grid-row:2}
+ tbody td[data-label="点数"]{grid-column:3;grid-row:2}
+ tbody td[data-label]:not([data-label="信号"]):not([data-label="点数"]){grid-column:auto}
+ tbody td[data-label="在庫"],tbody td[data-label="買付・価格確認"],tbody td[data-label="期限"]{grid-column:2}
+ tbody td[data-label="資料請求"],tbody td[data-label="他の買付"]{grid-column:3}
+ tbody td[data-label]::before{content:attr(data-label);display:block;font-size:13px;font-weight:700;color:#52645e;margin-bottom:2px}
+ tbody .action-cell{grid-column:3;align-self:end}
+ .ttl{font-size:18px;font-weight:700;line-height:1.4}.spec,.contact,.links{font-size:15px;line-height:1.5}
+ .sub,.sig,.bd{font-size:13px;white-space:normal}.sc{font-size:16px}.ebtn{min-height:44px;width:100%;font-size:16px}
+ dialog{max-height:90dvh;overflow:auto;padding:12px}.fg{grid-template-columns:1fr}.fg label{font-size:15px}.fg input,.fg select{font-size:16px;min-height:44px}.acts button{min-height:44px;font-size:16px}
+}
 </style></head><body><main class="wrap">
 <header class="top">
  <div><h1>📊 お気に入り物件 進捗・買付・タイムリミット一覧表</h1>
@@ -470,10 +525,11 @@ dialog h2{margin:0 0 10px;font-size:17px}.fg{display:grid;grid-template-columns:
  <a class="${params.sort==='yield'?'on':''}" href="${esc(qs({sort:'yield'}))}">利回り順</a>
  <a class="${params.sort==='price'?'on':''}" href="${esc(qs({sort:'price'}))}">価格安い順</a>
 </nav>
+<div class="bulk"><button id="remove-selected" type="button" disabled>選択をお気に入りから外す</button><span id="selected-count" aria-live="polite">0件選択</span><span class="sub">進行中の買付・履歴は保持</span><span id="bulk-result" role="status"></span></div>
 <div class="tbl-wrap"><table><thead><tr>
- <th>信号 / グリップ</th><th>点数</th><th>物件・エリア・駅・徒歩・価格・利回り・築年・構造・元付</th>
+ <th class="select-cell"><input id="select-all" type="checkbox" aria-label="全件選択"></th><th>信号 / グリップ</th><th>点数</th><th class="property-head">物件・価格・利回り・進捗・連絡先</th>
  <th>在庫</th><th>資料請求 / 自動メール</th><th>買付・指値・減額ライン</th><th>ライバル買付</th><th>タイムリミット</th><th>操作</th>
-</tr></thead><tbody>${rowsHtml||'<tr><td colspan="9">該当するお気に入り・買付対象物件がありません。</td></tr>'}</tbody></table></div>
+</tr></thead><tbody>${rowsHtml||'<tr><td colspan="10">該当するお気に入り・買付対象物件がありません。</td></tr>'}</tbody></table></div>
 <dialog id="ed"><form id="ef" method="dialog">
  <h2 id="et">進捗を更新</h2>
  <input type="hidden" name="canonical_id">
@@ -481,7 +537,7 @@ dialog h2{margin:0 0 10px;font-size:17px}.fg{display:grid;grid-template-columns:
   <label>信号色<select name="signal"><option value="auto">自動判定</option><option value="green">🟢 グリーン（順調/グリップ）</option><option value="yellow">🟡 イエロー（要確認/交渉中）</option><option value="red">🔴 レッド（緊急/終了）</option></select></label>
   <label>グリップ状態<select name="grip_status"><option value="gripped">グリップ中</option><option value="checking">確認中</option><option value="ungripped">未グリップ</option><option value="closed">終了</option><option value="unverified">未確認</option></select></label>
   <label>在庫状況<select name="inventory_status"><option value="available">在庫あり</option><option value="negotiating">商談中</option><option value="under_offer">申込あり</option><option value="ended">終了/成約済</option><option value="unknown">未確認</option></select></label>
-  <label>資料請求<select name="doc_status"><option value="not_sent">未請求</option><option value="email_sent">メール送信済</option><option value="form_sent">フォーム送信済</option><option value="received">資料受領済</option><option value="hold">保留</option></select></label>
+  <label>資料請求<select name="doc_status"><option value="pending">待機</option><option value="not_sent">未請求</option><option value="email_sent">メール送信済</option><option value="form_sent">フォーム送信済</option><option value="received">資料受領済</option><option value="hold">保留</option></select></label>
   <label>買付ステータス<select name="offer_status"><option value="none">未依頼</option><option value="owner_requested">本人GO済・未送信</option><option value="sent">買付送信済</option><option value="negotiating">指値交渉中</option><option value="accepted">指値通過</option><option value="rejected">却下/見送り</option><option value="withdrawn">取下げ</option></select></label>
   <label>買付希望額（万円）<input type="number" step="1" name="offer_price_man" placeholder="例: 650"></label>
   <label>減額可能ライン（万円）<input type="number" step="1" name="seller_floor_man" placeholder="いくらまで減額可か"></label>
@@ -494,6 +550,10 @@ dialog h2{margin:0 0 10px;font-size:17px}.fg{display:grid;grid-template-columns:
  <div class="acts"><button type="button" id="ec">キャンセル</button><button type="submit" class="save">保存</button></div>
 </form></dialog>
 <script>(function(){
+ const picks=Array.from(document.querySelectorAll('.pick:not(:disabled)')),all=document.getElementById('select-all'),remove=document.getElementById('remove-selected'),count=document.getElementById('selected-count'),result=document.getElementById('bulk-result');
+ const refresh=()=>{const enabled=picks.filter(x=>!x.disabled),n=enabled.filter(x=>x.checked).length;count.textContent=n+'件選択';remove.disabled=!n;all.checked=!!enabled.length&&n===enabled.length;all.indeterminate=n>0&&n<enabled.length;};
+ all.addEventListener('change',()=>{picks.filter(x=>!x.disabled).forEach(x=>x.checked=all.checked);refresh();});picks.forEach(x=>x.addEventListener('change',refresh));refresh();
+ remove.addEventListener('click',async()=>{const selected=picks.filter(x=>!x.disabled&&x.checked);if(!selected.length)return;remove.disabled=true;all.disabled=true;let ok=0,fail=0;for(const x of selected){x.disabled=true;try{const r=await fetch('/api/property-favorites',{method:'POST',headers:{'Content-Type':'application/json'},body:x.dataset.favorite});if(!r.ok)throw Error('save');ok++;x.checked=false;const tr=x.closest('tr');tr.style.opacity='.5';}catch{fail++;x.disabled=false;}}result.textContent=ok+'件解除・'+fail+'件失敗。進行中の買付は一覧に残ります。履歴は保持されます。';if(!fail)location.reload();else{all.disabled=false;refresh();}});
  const dlg=document.getElementById('ed'),frm=document.getElementById('ef'),ttl=document.getElementById('et');
  document.getElementById('ec').addEventListener('click',()=>dlg.close());
  document.querySelectorAll('.ebtn').forEach(btn=>{
@@ -508,8 +568,8 @@ dialog h2{margin:0 0 10px;font-size:17px}.fg{display:grid;grid-template-columns:
   e.preventDefault();
   const fd=new FormData(frm),body={};
   for(const [k,v] of fd.entries())body[k]=v;
-  const r=await fetch('/api/favorite-tracker',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  if(r.ok){dlg.close();location.reload();}else{alert('保存に失敗しました ('+r.status+')');}
+  try{const r=await fetch('/api/favorite-tracker',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(r.ok){dlg.close();location.reload();}else{alert('保存に失敗しました ('+r.status+')');}}catch{alert('通信に失敗しました。入力内容を保持しています。');}
  });
 })();</script>
 </main></body></html>`;
