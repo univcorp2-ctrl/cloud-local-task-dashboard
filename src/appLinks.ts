@@ -18,6 +18,8 @@ export const dashboardAppLinks: DashboardAppLink[] = [
   { id: 'revenue-agent', label: '求人応募エージェント', category: 'Earn Lab', url: 'https://revenue-agent-ops.pages.dev/#applications', description: 'Revenue Agent Ops' },
   { id: 'bukken-best10', label: '物件ベスト10レポート', category: '不動産',
     url: 'https://claude.ai/artifact/Px8P2EauNB5Sj3b37JbFhc', description: '毎日3回更新の仕入れ候補（写真・資料請求・仕切り値つき・要ログイン）' },
+  { id: 'stay-economics', label: '宿泊運営｜採算シミュレーター', category: '不動産',
+    url: 'https://ikebukuro-stay-economics.hero511.chatgpt.site', description: '別ページで必要泊数・投資回収を試算（本人用・ログインが必要）' },
   { id: 'property-equity-5y', label: '保有不動産｜5年残債・資金余力', category: '不動産',
     url: '/tools/portfolio-equity-5y', description: 'CSV/JSONを端末内で読み込む残債・売却・担保・現金分析（非公開データを送信しない）' },
   { id: 'bukken-customer', label: '物件管理・顧客', category: '不動産',
