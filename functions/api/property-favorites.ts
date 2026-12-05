@@ -45,7 +45,16 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
       WHERE favorite_key=? AND status='history_pending' AND EXISTS (
         SELECT 1 FROM property_favorites WHERE favorite_key=? AND selected=0 AND revision=?)`).bind(key,key,expected+1);
   if(b.legacyImport===true)await write.run();
-  else await db.batch([write,followUp]);
+  else if(!selected&&old?.selected===1){
+   const archive=db.prepare(`INSERT INTO property_listing_archive(canonical_id,source_id,label,source_url,reason,observed_at,evidence_kind,evidence_json,expected_revision)
+    SELECT f.favorite_key,f.source_id,f.label,COALESCE(p.source_url,''),'listing_ended',strftime('%Y-%m-%dT%H:%M:%fZ','now'),'owner_tracker','{}',f.revision
+    FROM property_favorites f JOIN property_favorite_tracker t ON t.canonical_id=f.favorite_key
+    LEFT JOIN properties p ON p.property_id=f.source_id
+    WHERE f.favorite_key=? AND f.revision=? AND f.selected=1 AND t.inventory_status='ended'
+     AND NOT EXISTS (SELECT 1 FROM property_listing_archive a WHERE a.canonical_id=f.favorite_key)`).bind(key,expected);
+   try{await db.batch([archive,write,followUp]);}
+   catch(e){if(!String(e).includes('no such table: property_listing_archive'))throw e;await db.batch([write,followUp]);}
+  }else await db.batch([write,followUp]);
   const saved=(await rows(db,withRequest+' WHERE f.favorite_key=?',[key]))[0];
   if(!saved||saved.selected!==selected||Number(saved.revision)!==expected+1)return jsonResponse({error:'revision_conflict',row:saved??null},409);
   return jsonResponse({row:saved});

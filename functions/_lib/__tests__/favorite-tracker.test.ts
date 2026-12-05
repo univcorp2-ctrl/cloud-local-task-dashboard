@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {JSDOM} from 'jsdom';
-import {computeAutoSignal,listTrackerItems,renderFavoriteTrackerPage,upsertTrackerItem} from '../favorite-tracker';
+import {computeAutoSignal,verifyGrip,listTrackerItems,renderFavoriteTrackerPage,upsertTrackerItem} from '../favorite-tracker';
 import {onRequestGet as trackerGet,onRequestPost as trackerPost} from '../../api/favorite-tracker';
 import {onRequestPost as kanashinMcpPost} from '../../api/kanashin-mcp';
 
@@ -13,6 +13,9 @@ function mockTrackerDb(){
    motozuke_json:JSON.stringify({company:'(株)東京ホーム',person:'担当A',drawing_url:'https://example.com/drawing.pdf',phone:'03-1111-2222',email:'info@tokyo.example'}),
    relay_board_url:'https://app.notion.com/p/board1',
    offer_tbl_status:'negotiating',offer_tbl_price:650,offer_conditions:'現金・現況有姿',
+   grip_evidence_json:JSON.stringify([
+    {result:'buy_offer_pdf_sent',direction:'out',at:'2026-12-03T02:00:00Z',ref:'https://mail.google.com/mail/#all/1a123456789abcde'},
+    {result:'buy_offer_received_first',direction:'in',at:'2026-12-03T03:00:00Z',ref:'https://mail.google.com/mail/#all/1a123456789abcdf'}]),
    t_signal:'green',t_grip:'gripped',t_inv:'available',t_doc:'received',t_offer:'negotiating',t_offer_price:650,t_floor:680,
    t_price_note:'680万まで減額可と回答',t_rivals:0,t_rivals_note:'先行買付なし',t_deadline:'2026-12-20 17:00',t_deadline_note:'年内決済希望',
    t_email_status:'sent',t_email_to:'info@tokyo.example',
@@ -59,7 +62,7 @@ function mockTrackerDb(){
 describe('favorite progress tracker page, API, and MCP tools',()=>{
  it('computes green/yellow/red signal and sorts items by score DESC',async()=>{
   expect(computeAutoSignal({inventory_status:'ended',grip_status:'closed',doc_status:'received',offer_status:'none',rival_offers_count:0,deadline_at:''})).toBe('red');
-  expect(computeAutoSignal({inventory_status:'available',grip_status:'gripped',doc_status:'received',offer_status:'negotiating',rival_offers_count:0,deadline_at:'2099-01-01'})).toBe('green');
+  expect(computeAutoSignal({inventory_status:'available',grip_status:'gripped',doc_status:'received',offer_status:'negotiating',rival_offers_count:0,deadline_at:'2099-01-01',verifiedFirst:true})).toBe('green');
   expect(computeAutoSignal({inventory_status:'available',grip_status:'checking',doc_status:'email_sent',offer_status:'none',rival_offers_count:1,deadline_at:'2099-01-01'})).toBe('yellow');
 
   const db=mockTrackerDb();
@@ -97,6 +100,27 @@ describe('favorite progress tracker page, API, and MCP tools',()=>{
 
  });
 
+ it('keeps closed history grey and links only verified latest mail and REINS contacts',async()=>{
+  const row={canonical_id:'test',fav_selected:0,lc_state:'ended',lc_at:'2026-12-05T00:00:00Z',
+   p_name:'試験物件',p_price:450,t_offer:'sent',t_offer_price:350,t_floor:400,t_mail_summary:'接道資料待ち',
+   reins_raw:JSON.stringify({'元付会社':'試験REINS','元付電話':'03-1111-2222','元付担当者':'試験担当'}),
+   reins_url:'https://picks-agent.terass.com/search/test/reins/123',
+   lc_company:'掲載会社',mail_ref:'https://mail.google.com/mail/u/?authuser=fixture%40example.com#all/1a2435a262442125',
+   mail_result:'返信あり',mail_at:'2026-12-04T21:00:00Z'};
+  const db={prepare:()=>({bind:()=>({all:async()=>({success:true,results:[row]})})})} as unknown as D1Database;
+  expect(await listTrackerItems(db,{view:'active'})).toEqual([]);
+  const [x]=await listTrackerItems(db,{view:'closed'});
+  expect(x.archived).toBe(true);
+  expect(x.motozuke_company).toBe('試験REINS');
+  expect(x.contact_person).toBe('試験担当');
+  const doc=new JSDOM(renderFavoriteTrackerPage([x],{signal:'',area:'all',hideEnded:false,sort:'score',view:'closed'})).window.document;
+  expect(doc.querySelector('.row-closed')?.textContent).toContain('掲載終了（成約未確認）');
+  expect(doc.querySelector('.remove-one')).toBeNull();
+  expect(doc.querySelector('.mail-link')?.getAttribute('href')).toContain('#all/1a2435a262442125');
+  expect(doc.querySelector('details.comm')?.textContent).toContain('接道資料待ち');
+  expect(doc.querySelector('details.comm')?.textContent).toContain('350万円');
+ });
+
  it('keeps return and save controls outside the scrollable fields and closes without a write',async()=>{
   const items=await listTrackerItems(mockTrackerDb(),{sort:'score'});
   const dom=new JSDOM(renderFavoriteTrackerPage(items,{signal:'',area:'all',hideEnded:false,sort:'score'}),{runScripts:'dangerously',beforeParse(win){
@@ -120,6 +144,17 @@ describe('favorite progress tracker page, API, and MCP tools',()=>{
   dom.window.close();
  });
 
+ it('does not promote a send, an unverified ranking, or superseded first place',()=>{
+  const p=(result:string,h:number,direction:string)=>({result,at:'2026-12-03T0'+h+':00:00Z',direction,ref:'https://mail.google.com/mail/#all/1a123456789abcde'});
+  const send=p('buy_offer_pdf_sent',1,'out'),receipt=p('buy_offer_received',2,'in'),first=p('buy_offer_rank_first',3,'in');
+  expect(verifyGrip([send]).stage).toBe('sent');
+  expect(verifyGrip([send,first]).stage).toBe('sent');
+  expect(verifyGrip([send,receipt]).stage).toBe('received');
+  expect(verifyGrip([send,receipt,first]).stage).toBe('first');
+  expect(verifyGrip([send,receipt,first,p('buy_offer_rank_not_first',4,'in')]).stage).toBe('not_first');
+  expect(verifyGrip([send,receipt,first,p('buy_offer_pdf_sent',4,'out')]).stage).toBe('sent');
+  expect(computeAutoSignal({inventory_status:'available',grip_status:'gripped',doc_status:'received',offer_status:'accepted',rival_offers_count:0,deadline_at:''})).not.toBe('green');
+ });
  it('supports owner API and kanashin-mcp property_tracker_list / property_tracker_update',async()=>{
   const db=mockTrackerDb();
   const ownerToken='fixture-owner-key-at-least-24-characters';
@@ -144,7 +179,8 @@ describe('favorite progress tracker page, API, and MCP tools',()=>{
   expect(postRes.status).toBe(200);
 
   const saved=await upsertTrackerItem(db,{canonicalId:'ad:https://suumo.jp/kanagawa/2',inventoryStatus:'available',gripStatus:'gripped',docStatus:'received',offerStatus:'accepted',sellerFloorMan:750,rivalOffersCount:0,updatedBy:'muse'},'muse');
-  expect(saved.signal).toBe('green');
+  expect(saved.signal).toBe('yellow');
+  expect(saved.grip_status).toBe('checking');
   expect(saved.seller_floor_man).toBe(750);
 
   const mcpEnv={KANASHIN_MCP_TOKEN:mcpToken,TCC_STATE:{},HIRO_DATA:db};

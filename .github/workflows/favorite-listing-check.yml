@@ -1,0 +1,41 @@
+name: Favorite listing status
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/favorite-listing-check.yml
+      - property-favorite-lifecycle-v1.sql
+      - property-listing-archive-v1.sql
+      - scripts/check_favorite_listings.py
+permissions:
+  contents: read
+concurrency:
+  group: favorite-listing-status
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p 'test_check_favorite_listings.py'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Ensure the existing terminal archive schema is installed
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: npx --yes wrangler@4 d1 execute hiro-data --remote --file=property-listing-archive-v1.sql --json >/dev/null
+      - name: Check public listings and update private favorites
+        env:
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          TCC_D1_ID: d3e8b117-8e7f-409f-911b-894d53aa90ce
+        run: python scripts/check_favorite_listings.py
