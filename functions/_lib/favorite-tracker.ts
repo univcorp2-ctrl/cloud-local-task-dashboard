@@ -1,4 +1,5 @@
 import {areaOf} from './property-filters';
+import {directRef} from '../api/property-evidence';
 
 export type TrackerSignal='green'|'yellow'|'red';
 export type GripStatus='gripped'|'checking'|'ungripped'|'closed'|'unverified';
@@ -50,6 +51,16 @@ export interface TrackerItem{
  auto_email_sent_at:string;
  last_mail_summary:string;
  last_mail_at:string;
+ latest_email_url:string;
+ latest_email_result:string;
+ closure:string;
+ observed_at:string;
+ observed_price_man:number|null;
+ land_m2:number|null;
+ building_m2:number|null;
+ spec_audit:string;
+ contact_url:string;
+ archived:boolean;
  updated_by:string;
  updated_at:string;
 }
@@ -110,12 +121,14 @@ function mapOfferStatus(rawOffer:string,trackerOffer:string):OfferStatus{
  return 'none';
 }
 
-export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:string;hideEnded?:boolean;sort?:string;limit?:number}={}):Promise<TrackerItem[]>{
+export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:string;hideEnded?:boolean;sort?:string;limit?:number;view?:'active'|'closed'}={}):Promise<TrackerItem[]>{
  const limit=Math.max(1,Math.min(200,Math.trunc(opts.limit??150)||150));
+ const history=opts.view==='closed';
+ const scoped=Boolean(opts.view);
  const sql=`
   WITH targets AS (
     SELECT f.favorite_key AS canonical_id, f.source_id, f.source, f.label, f.updated_at AS fav_at
-    FROM property_favorites f WHERE f.selected=1
+    FROM property_favorites f WHERE f.selected=1 ${history?'OR f.favorite_key IN (SELECT favorite_key FROM property_favorite_lifecycle WHERE state IN (\'sold\',\'ended\'))':''}
     UNION
     SELECT o.canonical_id, o.source_id, o.source, o.label, o.updated_at AS fav_at
     FROM property_purchase_offers o WHERE o.status NOT IN ('withdrawn')
@@ -127,7 +140,11 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
     SELECT canonical_id, MAX(source_id) AS source_id, MAX(source) AS source, MAX(label) AS label, MAX(fav_at) AS fav_at
     FROM targets GROUP BY canonical_id
   )
-  SELECT d.canonical_id, d.source_id, d.source, d.label, d.fav_at,
+  SELECT d.canonical_id, d.source_id, d.source, d.label, d.fav_at,f.selected AS fav_selected,
+         lc.state AS lc_state,lc.checked_at AS lc_at,lc.source_url AS lc_url,lc.price_man AS lc_price,lc.specs_json AS lc_specs,
+         lc.company AS lc_company,lc.person AS lc_person,lc.phone AS lc_phone,lc.email AS lc_email,
+         rr.raw_json AS reins_raw,rr.source_url AS reins_url,
+         m.result AS mail_result,m.thread_ref AS mail_ref,COALESCE(NULLIF(m.event_at,''),NULLIF(m.sent_at,'')) AS mail_at,
          CASE WHEN f.selected=1 THEN f.revision END AS fav_revision, f.source_id AS fav_source_id, f.source AS fav_source,
          dr.status AS doc_req_status, dr.note AS doc_req_note,
          q.status AS relay_status, q.motozuke_json, q.notion_board_url AS relay_board_url,
@@ -139,7 +156,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
          t.auto_email_status AS t_email_status, t.auto_email_to AS t_email_to, t.auto_email_sent_at AS t_email_sent_at,
          t.last_mail_summary AS t_mail_summary, t.last_mail_at AS t_mail_at,
          t.updated_by AS t_updated_by, t.updated_at AS t_updated_at,
-         p.name AS p_name, p.address AS p_address, p.pref AS p_pref, p.station AS p_station,
+         p.name AS p_name, p.address AS p_address, p.pref AS p_pref, p.station AS p_station,p.land_m2 AS p_land,p.building_m2 AS p_building,
          p.walk_min AS p_walk, p.price_man AS p_price, p.gross_yield AS p_yield,
          p.built_year AS p_built, p.structure AS p_structure, p.genre AS p_genre,
          p.status AS p_status, p.source_url AS p_url, p.notion_page AS p_notion, p.raw_json AS p_raw,
@@ -157,10 +174,42 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
     (SELECT p2.property_id FROM properties p2 WHERE p2.property_id=d.source_id LIMIT 1),
     (SELECT p3.property_id FROM properties p3 WHERE 'ad:'||p3.source_url=d.canonical_id ORDER BY CASE p3.source WHEN 'notion' THEN 0 ELSE 1 END, p3.last_seen DESC LIMIT 1)
   )
-  WHERE (f.selected IS NULL OR f.selected=1 OR o.status IN ('sent','negotiating','accepted','owner_requested') OR t.offer_status IN ('sent','negotiating','accepted','owner_requested'))
+  LEFT JOIN property_favorite_lifecycle lc ON lc.favorite_key=d.canonical_id AND (lc.revision=f.revision OR (f.selected=0 AND lc.revision+1=f.revision))
+  LEFT JOIN properties rr ON rr.property_id=(
+   SELECT pi.property_id FROM v_property_identity vi JOIN properties pi ON pi.property_id=vi.property_id
+   WHERE vi.canonical_id=d.canonical_id AND vi.retired_alias=0
+   AND (vi.identity_state IN ('exact_ad','confirmed_target') OR vi.property_id=f.source_id AND f.source='property')
+   AND (pi.source LIKE 'terass%' OR pi.source LIKE 'reins%' OR pi.source_url LIKE 'https://picks-agent.terass.com/%/reins/%')
+   AND json_valid(pi.raw_json)
+   AND (json_extract(pi.raw_json,'$."元付会社"') IS NOT NULL
+     OR (json_extract(pi.raw_json,'$."掲載会社商号"') IS NOT NULL AND (json_extract(pi.raw_json,'$."取引態様"') IN ('売主','代理','専任媒介','専属専任媒介','一般媒介','専任','専属専任','一般'))))
+   ORDER BY pi.last_seen DESC,pi.property_id LIMIT 1)
+  LEFT JOIN send_log m ON m.rowid=(
+   SELECT me.rowid FROM send_log me
+   WHERE me.evidence_kind='gmail_message_read' AND COALESCE(NULLIF(me.event_at,''),NULLIF(me.sent_at,'')) IS NOT NULL
+    AND me.thread_ref LIKE 'https://mail.google.com/mail/%'
+    AND (me.source_url=p.source_url OR me.source_url=lc.source_url OR me.source_url IN (
+     SELECT vi.source_url FROM v_property_identity vi WHERE vi.canonical_id=d.canonical_id
+      AND vi.retired_alias=0 AND vi.identity_state IN ('exact_ad','confirmed_target')
+    ))
+   ORDER BY julianday(COALESCE(NULLIF(me.event_at,''),NULLIF(me.sent_at,''))) DESC,me.rowid DESC LIMIT 1)
+  WHERE ${history?"(lc.state IN ('ended','sold') OR (f.selected=1 AND t.inventory_status='ended')) AND (f.selected=0 OR f.selected=1)": "(lc.state IS NULL OR lc.state NOT IN ('ended','sold')) AND " +(scoped?"(t.inventory_status IS NULL OR t.inventory_status<>'ended') AND ":"")+ "(f.selected IS NULL OR f.selected=1 OR o.status IN ('sent','negotiating','accepted','owner_requested') OR t.offer_status IN ('sent','negotiating','accepted','owner_requested'))"}
+  ORDER BY ${history?"lc.checked_at DESC":"d.fav_at DESC"},d.canonical_id
   LIMIT ?
  `;
- const res=await db.prepare(sql).bind(limit).all<Doc>();
+ let res:D1Result<Doc>;
+ try { res=await db.prepare(sql).bind(limit).all<Doc>(); }
+ catch(e){
+  if(!String(e).includes('no such table: property_favorite_lifecycle'))throw e;
+  if(history)return [];
+  // Keep the old view readable during a rolling database migration.
+  const legacy=sql.replace('lc.state AS lc_state,lc.checked_at AS lc_at,lc.source_url AS lc_url,lc.price_man AS lc_price,lc.specs_json AS lc_specs,','')
+   .replace('lc.company AS lc_company,lc.person AS lc_person,lc.phone AS lc_phone,lc.email AS lc_email,','')
+   .replace(/  LEFT JOIN property_favorite_lifecycle lc[^\n]*\n/,'')
+   .replace(' OR me.source_url=lc.source_url','')
+   .replace("(lc.state IS NULL OR lc.state NOT IN ('ended','sold')) AND ",'');
+  res=await db.prepare(legacy).bind(limit).all<Doc>();
+ }
  if(!res.success)throw Error('tracker_query_failed');
 
  let items:TrackerItem[]=(res.results??[]).map(r=>{
@@ -172,7 +221,8 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
   const saleConfirm=str(notion['販売確認']);
   const endedByMaster=['inactive','sold','ended','closed','deleted'].includes(pStatus)||['掲載終了','販売終了','成約済','売却済'].includes(saleConfirm);
 
-  const inventory_status:InventoryStatus=VALID_INV.has(str(r.t_inv))?(str(r.t_inv) as InventoryStatus):(endedByMaster?'ended':pStatus==='active'?'available':'unknown');
+  const closure=['ended','sold'].includes(str(r.lc_state))?str(r.lc_state):str(r.t_inv)==='ended'?'ended':'';
+  const inventory_status:InventoryStatus=closure?'ended':VALID_INV.has(str(r.t_inv))?(str(r.t_inv) as InventoryStatus):(endedByMaster?'ended':pStatus==='active'?'available':'unknown');
   const doc_status=mapDocStatus(str(r.doc_req_status),str(r.t_doc));
   const offer_status=mapOfferStatus(str(r.offer_tbl_status),str(r.t_offer));
   const grip_status:GripStatus=VALID_GRIP.has(str(r.t_grip))?(str(r.t_grip) as GripStatus):(inventory_status==='ended'?'closed':doc_status==='received'||offer_status==='sent'||offer_status==='negotiating'||offer_status==='accepted'?'gripped':doc_status==='email_sent'||doc_status==='form_sent'?'checking':'unverified');
@@ -182,33 +232,49 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
   const computedSignal=computeAutoSignal({inventory_status,grip_status,doc_status,offer_status,rival_offers_count,deadline_at});
   const signal:TrackerSignal=VALID_SIGNALS.has(str(r.t_signal))?(str(r.t_signal) as TrackerSignal):computedSignal;
 
+  const reins=parseJson(r.reins_raw);
+  const reinsCompany=str(reins['元付会社'])||str(reins['掲載会社商号']);
+  const reinsPhone=str(reins['元付電話'])||str(reins['電話番号'])||str(reins['掲載会社電話番号'])||str(reins['sender.companyTel'])||str(reins.company_propertyContactPhone)||str(reins.company_contactPhone);
+  const reinsEmail=str(reins['元付メール'])||str(reins['メールアドレス'])||str(reins['sender.email'])||str(reins.company_propertyContactEmail);
+  const reinsPerson=str(reins['元付担当者'])||str(reins['担当者'])||str(reins['掲載会社担当者'])||str(reins.company_propertyContactName);
+  const verifiedReins=!!(reinsCompany&&(reinsPhone||reinsEmail));
   const explicitCompany=str(mz.company)||str(notion['元付会社'])||str(raw['元付会社']);
   const listedCompany=str(raw['掲載会社商号'])||str(raw['sender.companyName'])||str(raw.company_name)||str(notion['仲介会社'])||str(notion['会社名']);
   const explicitPhone=str(mz.phone)||str(raw['元付電話'])||str(notion['元付電話']);
   const explicitEmail=str(mz.email)||str(raw['元付メール']);
   const useExplicit=!!(explicitCompany&&(explicitPhone||explicitEmail));
-  const motozuke_company=useExplicit?explicitCompany:listedCompany||explicitCompany;
-  const motozuke_phone=useExplicit?explicitPhone:!listedCompany?'':str(raw['sender.companyTel'])||str(raw['sender.tel'])||str(raw.company_propertyContactPhone)||str(raw.company_contactPhone)||str(raw.company_mainPhone)||str(notion['電話番号']);
-  const motozuke_email=useExplicit?explicitEmail:!listedCompany?'':str(raw['sender.email'])||str(raw.company_propertyContactEmail)||str(raw.company_contactEmail)||str(raw.company_mainEmail)||str(notion['メールアドレス']);
-  const contact_person=useExplicit?str(mz.person)||str(raw['元付担当者']):!listedCompany?'':str(raw.company_propertyContactName)||str(notion['担当者']);
-  const contact_role=useExplicit?'元付（登録情報）':listedCompany?'掲載・取扱会社（取引態様未確認）':explicitCompany?'元付・連絡先要確認':'連絡先未確認';
+  const observedCompany=str(r.lc_company);
+  const motozuke_company=verifiedReins?reinsCompany:useExplicit?explicitCompany:observedCompany||listedCompany||explicitCompany;
+  const motozuke_phone=verifiedReins?reinsPhone:useExplicit?explicitPhone:observedCompany?str(r.lc_phone):!listedCompany?'':str(raw['sender.companyTel'])||str(raw['sender.tel'])||str(raw.company_propertyContactPhone)||str(raw.company_contactPhone)||str(raw.company_mainPhone)||str(notion['電話番号']);
+  const motozuke_email=verifiedReins?reinsEmail:useExplicit?explicitEmail:observedCompany?str(r.lc_email):!listedCompany?'':str(raw['sender.email'])||str(raw.company_propertyContactEmail)||str(raw.company_contactEmail)||str(raw.company_mainEmail)||str(notion['メールアドレス']);
+  const contact_person=verifiedReins?reinsPerson:observedCompany&&!useExplicit?str(r.lc_person):useExplicit?str(mz.person)||str(raw['元付担当者']):!listedCompany?'':str(raw.company_propertyContactName)||str(notion['担当者']);
+  const contact_role=verifiedReins?'元付（TERASS・REINS同一物件）':useExplicit?'元付（登録情報）':observedCompany||listedCompany?'掲載・取扱会社（取引態様未確認）':explicitCompany?'元付・連絡先要確認':'連絡先未確認';
   const drawing_url=safeHref(str(mz.drawing_url)||str(raw['販売図面PDFURL'])||str(raw['販売図面']));
 
+  const specs=parseJson(r.lc_specs);
+  const comparisons=[['駅名',str(specs.station).replace(/駅$/,''),str(r.p_station).replace(/駅$/,'')],['徒歩',num(specs.walk_min),num(r.p_walk)],['土地面積',num(specs.land_m2),num(r.p_land)],['建物面積',num(specs.building_m2),num(r.p_building)],['築年',num(specs.built_year),num(r.p_built)],['構造',str(specs.structure),str(r.p_structure)],['価格',num(r.lc_price),num(r.p_price)]] as const;
+  const mismatches=comparisons.filter(([,a,b])=>a!=null&&a!==''&&b!=null&&b!==''&&a!==b).map(([k])=>k);
+  const emptyDb=comparisons.filter(([,a,b])=>a!=null&&a!==''&&(b==null||b==='')).map(([k])=>k);
+  const noSource=comparisons.filter(([,a])=>a==null||a==='').map(([k])=>k);
+  const spec_audit=[mismatches.length?'DBと掲載元に差：'+mismatches.join('・'):'',emptyDb.length?'DB空欄を掲載元から補完：'+emptyDb.join('・'):'',noSource.length?'掲載元で未照合：'+noSource.join('・'):''].filter(Boolean).join(' ／ ')||'掲載元とDBの7項目が一致';
   return {
+   spec_audit,land_m2:num(specs.land_m2)??num(r.p_land),building_m2:num(specs.building_m2)??num(r.p_building),
    canonical_id:str(r.canonical_id),
    favorite_revision:num(r.fav_revision),favorite_source_id:str(r.fav_source_id),favorite_source:str(r.fav_source),
-   contact_role,contact_person,drawing_url,
+   contact_role,contact_person,drawing_url,closure,archived:r.fav_selected===0&&!!closure,
+   observed_at:str(r.lc_at),observed_price_man:num(r.lc_price),contact_url:verifiedReins?safeHref(str(r.reins_url)):observedCompany?safeHref(str(r.lc_url)):'',
+   latest_email_url:directRef({thread_ref:r.mail_ref}),latest_email_result:str(r.mail_result),
    source_id:str(r.source_id),
    source:str(r.source)||'property',
    label,
    area:area==='unknown'?'エリア未確認':area,
    address,
-   station:str(r.p_station),
-   walk_min:num(r.p_walk),
+   station:str(specs.station)||str(r.p_station),
+   walk_min:num(specs.walk_min)??num(r.p_walk),
    price_man:num(r.p_price),
    gross_yield:num(r.p_yield),
-   built_year:num(r.p_built),
-   structure:str(r.p_structure),
+   built_year:num(specs.built_year)??num(r.p_built),
+   structure:str(specs.structure)||str(r.p_structure),
    genre:str(r.p_genre),
    score:num(r.p_score),
    source_url:str(r.p_url)||(str(r.canonical_id).startsWith('ad:https://')?str(r.canonical_id).slice(3):''),
@@ -233,12 +299,13 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
    auto_email_to:str(r.t_email_to)||motozuke_email,
    auto_email_sent_at:str(r.t_email_sent_at),
    last_mail_summary:str(r.t_mail_summary)||str(r.doc_req_note)||str(r.offer_note),
-   last_mail_at:str(r.t_mail_at),
+   last_mail_at:str(r.mail_at)||str(r.t_mail_at),
    updated_by:str(r.t_updated_by),
    updated_at:str(r.t_updated_at)||str(r.fav_at),
   };
  });
 
+ if(scoped)items=items.filter(x=>history?!!x.closure:!x.closure);
  if(opts.signal&&VALID_SIGNALS.has(opts.signal))items=items.filter(x=>x.signal===opts.signal);
  if(opts.area&&opts.area!=='all')items=items.filter(x=>x.area===opts.area);
  if(opts.hideEnded)items=items.filter(x=>x.inventory_status!=='ended'&&x.grip_status!=='closed');
@@ -355,11 +422,11 @@ export async function upsertTrackerItem(db:D1Database,input:Doc,actor:string){
 
 const SIG_LABEL:Record<TrackerSignal,string>={green:'🟢 順調・グリップ',yellow:'🟡 要確認・交渉中',red:'🔴 要注意・緊急/終了'};
 const GRIP_LABEL:Record<GripStatus,string>={gripped:'グリップ中',checking:'確認中',ungripped:'未グリップ',closed:'終了',unverified:'未確認'};
-const INV_LABEL:Record<InventoryStatus,string>={available:'在庫あり',negotiating:'商談中',under_offer:'申込あり',ended:'終了/成約済',unknown:'未確認'};
+const INV_LABEL:Record<InventoryStatus,string>={available:'在庫あり',negotiating:'商談中',under_offer:'申込あり',ended:'掲載終了・成約未確認',unknown:'未確認'};
 const DOC_LABEL:Record<DocStatus,string>={not_sent:'未請求',email_sent:'メール送信済',form_sent:'フォーム済',received:'資料受領済',hold:'保留',pending:'待機'};
 const OFF_LABEL:Record<OfferStatus,string>={none:'未依頼',owner_requested:'GO済・未送信',sent:'買付送信済',negotiating:'指値交渉中',accepted:'指値通過',rejected:'却下/見送り',withdrawn:'取下げ'};
 
-export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:string;area:string;hideEnded:boolean;sort:string}){
+export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:string;area:string;hideEnded:boolean;sort:string;view?:'active'|'closed'}){
  const counts={total:items.length,green:0,yellow:0,red:0,offers:0,emails:0};
  for(const x of items){
   counts[x.signal]++;
@@ -367,7 +434,8 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
   if(x.motozuke_email)counts.emails++;
  }
  const qs=(patch:Record<string,string>)=>{
-  const u=new URLSearchParams({mode:'tracker',signal:params.signal,area:params.area,sort:params.sort,...(params.hideEnded?{hideEnded:'1'}:{}),...patch});
+  const u=new URLSearchParams({mode:'tracker',...(params.view==='closed'?{view:'closed'}:{}),signal:params.signal,area:params.area,sort:params.sort,...(params.hideEnded?{hideEnded:'1'}:{}),...patch});
+  if(!u.get('view'))u.delete('view');
   if(!u.get('hideEnded'))u.delete('hideEnded');
   return '/api/private-kanashin?'+u.toString();
  };
@@ -378,7 +446,7 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
   const boardHref=safeHref(x.notion_board_url);
   const scoreHtml=x.score!==null?'<span class="sc '+(x.score>=70?'sc-hi':x.score>=55?'sc-mid':'sc-lo')+'">'+esc(x.score.toFixed(1))+'点</span>':'<span class="sc sc-na">未採点</span>';
   const walkTxt=x.walk_min!==null?'徒歩'+x.walk_min+'分':'徒歩?';
-  const priceTxt=x.price_man!==null?x.price_man.toLocaleString('ja-JP')+'万円':'価格?';
+  const priceTxt=(x.observed_price_man??x.price_man)!=null?(x.observed_price_man??x.price_man)!.toLocaleString('ja-JP')+'万円':'価格?';
   const yieldTxt=x.gross_yield!==null?x.gross_yield.toFixed(1)+'%':'利回り?';
   const builtTxt=x.built_year!==null?x.built_year+'年築':'築年?';
   const structTxt=x.structure||'構造?';
@@ -400,20 +468,30 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
    price_negotiation_note:x.price_negotiation_note,rival_offers_count:x.rival_offers_count,rival_offers_note:x.rival_offers_note,
    deadline_at:x.deadline_at,deadline_note:x.deadline_note
   }));
-  return '<tr class="row-'+x.signal+'">'+
+  const statusLabel=x.closure==='sold'?'売却済み（原掲載で確認）':x.closure?'掲載終了（成約未確認）':INV_LABEL[x.inventory_status];
+  const sourceContact=x.contact_url?'<a href="'+esc(x.contact_url)+'" target="_blank" rel="noopener noreferrer">連絡先の出典 ↗</a>':'';
+  const emailLink=x.latest_email_url?'<a class="mail-link" href="'+esc(x.latest_email_url)+'" target="_blank" rel="noopener noreferrer">最新メール原文 ↗</a>':'<span>メール原文未照合</span>';
+  const comm='<details class="comm"><summary>価格・在庫・やり取りの要約</summary><dl>'+
+   '<dt>売出価格</dt><dd>'+esc(x.observed_price_man!=null?x.observed_price_man.toLocaleString('ja-JP')+'万円（掲載元）':priceTxt+'（DB登録・現在額は未確認）')+'</dd><dt>売主の価格回答</dt><dd>'+esc(x.seller_floor_man!==null?x.seller_floor_man+'万円（記録値）':'未確認')+'</dd>'+
+   '<dt>こちらの打診・買付</dt><dd>'+esc(OFF_LABEL[x.offer_status])+offerPriceTxt+'</dd><dt>在庫状況</dt><dd>'+esc(statusLabel+(x.observed_at?' / 掲載確認 '+x.observed_at:''))+'</dd>'+
+   '<dt>最新メールの記録</dt><dd>'+esc(x.latest_email_result||'未確認')+' '+esc(x.last_mail_at)+'</dd>'+
+   '<dt>懸念・交渉メモ（台帳）</dt><dd>'+esc(x.price_negotiation_note||'未確認')+'</dd>'+
+   '<dt>やり取り要約（台帳）</dt><dd>'+esc(x.last_mail_summary||'要約未登録')+'</dd></dl></details>';
+  return '<tr class="row-'+x.signal+(x.closure?' row-closed':'')+'">'+
    '<td class="select-cell"><input type="checkbox" class="pick" aria-label="'+esc(x.label)+'を選択" data-favorite="'+selection+'" '+(x.favorite_revision===null?'disabled':'')+'></td>'+
    '<td data-label="信号"><span class="sig sig-'+x.signal+'">'+esc(SIG_LABEL[x.signal])+'</span><div class="sub">'+esc(GRIP_LABEL[x.grip_status])+'</div></td>'+
    '<td class="num" data-label="点数">'+scoreHtml+'</td>'+
    '<td class="property-cell"><div class="ttl">'+(href?'<a target="_blank" rel="noopener noreferrer" href="'+esc(href)+'">'+esc(x.label)+'</a>':esc(x.label))+'</div>'+
-     '<div class="spec"><span class="area">'+esc(x.area)+'</span> '+esc(x.station||'駅未確認')+' / '+esc(walkTxt)+' / <b>'+esc(priceTxt)+'</b> / <b>'+esc(yieldTxt)+'</b> / '+esc(builtTxt)+' / '+esc(structTxt)+'</div>'+
-     '<div class="links">'+(adHref?'<a target="_blank" rel="noopener noreferrer" href="'+esc(adHref)+'">元広告 ↗</a>':'<span>元広告未取得</span>')+(documentHref?' <a target="_blank" rel="noopener noreferrer" href="'+esc(documentHref)+'">販売図面 ↗</a>':' <span>図面URL未取得</span>')+'</div>'+contactHtml+
+     '<div class="spec"><span class="area">'+esc(x.area)+'</span> '+esc(x.station||'駅未確認')+' / '+esc(walkTxt)+' / <b>'+esc(priceTxt)+'</b> / <b>'+esc(yieldTxt)+'</b> / '+esc(builtTxt)+' / '+esc(structTxt)+' / 土地 '+esc(x.land_m2!=null?x.land_m2+'㎡':'未確認')+' / 建物 '+esc(x.building_m2!=null?x.building_m2+'㎡':'未確認')+'</div>'+
+     '<div class="sub spec-audit">'+esc(x.spec_audit)+'</div>'+
+     '<div class="links">'+(adHref?'<a target="_blank" rel="noopener noreferrer" href="'+esc(adHref)+'">元広告 ↗</a>':'<span>元広告未取得</span>')+(documentHref?' <a target="_blank" rel="noopener noreferrer" href="'+esc(documentHref)+'">販売図面 ↗</a>':' <span>図面URL未取得</span>')+'</div>'+contactHtml+sourceContact+'<div class="mail-progress">'+emailLink+comm+'</div>'+
    '</td>'+
-   '<td data-label="在庫"><span class="bd '+(x.inventory_status==='available'?'bd-g':x.inventory_status==='ended'?'bd-r':'bd-y')+'">'+esc(INV_LABEL[x.inventory_status])+'</span></td>'+
+   '<td data-label="在庫"><span class="bd '+(x.inventory_status==='available'?'bd-g':x.inventory_status==='ended'?'bd-r':'bd-y')+'">'+esc(statusLabel)+'</span></td>'+
    '<td data-label="資料請求"><span class="bd '+(x.doc_status==='received'?'bd-g':x.doc_status==='hold'||x.doc_status==='not_sent'?'bd-r':'bd-y')+'">'+esc(DOC_LABEL[x.doc_status])+'</span><div class="sub">'+emailBadge+'</div></td>'+
    '<td data-label="買付・価格確認"><span class="bd '+(x.offer_status==='accepted'?'bd-g':x.offer_status==='rejected'?'bd-r':x.offer_status==='none'?'bd-na':'bd-y')+'">'+esc(OFF_LABEL[x.offer_status])+'</span> '+offerPriceTxt+(floorTxt||'<div class="sub">減額ライン未確認</div>')+(x.price_negotiation_note?'<div class="sub">'+esc(x.price_negotiation_note.slice(0,60))+'</div>':'')+'</td>'+
    '<td data-label="他の買付"><span class="bd '+rivalCls+'">'+esc(rivalTxt)+'</span>'+(x.rival_offers_note?'<div class="sub">'+esc(x.rival_offers_note)+'</div>':'')+'</td>'+
    '<td data-label="期限">'+(x.deadline_at?'<span class="bd '+dlCls+'">'+esc(x.deadline_at.slice(0,16))+'</span>':'<span class="bd bd-na">期限なし</span>')+(x.deadline_note?'<div class="sub">'+esc(x.deadline_note)+'</div>':'')+'</td>'+
-   '<td class="action-cell"><button type="button" class="ebtn" data-item="'+dataAttr+'">更新</button>'+(boardHref?' <a class="elink" target="_blank" rel="noopener noreferrer" href="'+esc(boardHref)+'">ボード</a>':'')+'</td>'+
+   '<td class="action-cell"><button type="button" class="ebtn" data-item="'+dataAttr+'">更新</button>'+(x.favorite_revision!==null?'<button class="remove-one" type="button" data-favorite="'+selection+'">お気に入りから外す</button>':'')+(x.archived?'<span>お気に入り解除済み</span>':'')+(boardHref?' <a class="elink" target="_blank" rel="noopener noreferrer" href="'+esc(boardHref)+'">ボード</a>':'')+'</td>'+
   '</tr>';
  }).join('');
 
@@ -489,6 +567,10 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  .sub,.sig,.bd{font-size:13px;white-space:normal}.sc{font-size:16px}.ebtn{min-height:44px;width:100%;font-size:16px}
  dialog{max-height:90dvh;overflow:auto;padding:12px}.fg{grid-template-columns:1fr}.fg label{font-size:15px}.fg input,.fg select{font-size:16px;min-height:44px}.acts button{min-height:44px;font-size:16px}
 }
+tr.row-closed{filter:grayscale(1);background:#e8ebed!important}
+tr.row-closed td{background:#e8ebed!important}
+.remove-one,.mail-link,.lifecycle-tabs a{display:inline-block;padding:8px 10px;min-height:40px;margin:4px 4px 4px 0}
+.lifecycle-tabs{margin-bottom:8px}.comm{padding:5px 0}.comm summary{cursor:pointer}.comm dt{font-weight:650}.comm dd{margin:0 0 7px;overflow-wrap:anywhere}.mail-progress{padding-top:4px}
 </style></head><body><main class="wrap">
 <header class="top">
  <div><h1>📊 お気に入り物件 進捗・買付・タイムリミット一覧表</h1>
@@ -518,12 +600,16 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  <a class="${params.area==='埼玉県'?'on':''}" href="${esc(qs({area:'埼玉県'}))}">埼玉</a>
  <a class="${params.area==='千葉県'?'on':''}" href="${esc(qs({area:'千葉県'}))}">千葉</a>
  <span class="sep"></span>
- <a class="${params.hideEnded?'on':''}" href="${esc(qs({hideEnded:params.hideEnded?'':'1'}))}">${params.hideEnded?'終了除外中':'終了も表示中'}</a>
+
  <span class="sep"></span>
  <a class="${params.sort==='score'?'on':''}" href="${esc(qs({sort:'score'}))}">点数順</a>
  <a class="${params.sort==='deadline'?'on':''}" href="${esc(qs({sort:'deadline'}))}">期限近い順</a>
  <a class="${params.sort==='yield'?'on':''}" href="${esc(qs({sort:'yield'}))}">利回り順</a>
  <a class="${params.sort==='price'?'on':''}" href="${esc(qs({sort:'price'}))}">価格安い順</a>
+</nav>
+<nav class="lifecycle-tabs" aria-label="お気に入りの表示">
+ <a href="${esc(qs({view:'',signal:'',area:'all'}))}" ${params.view!=='closed'?'aria-current="page"':''}>通常のお気に入り・交渉</a>
+ <a href="${esc(qs({view:'closed',signal:'',area:'all'}))}" ${params.view==='closed'?'aria-current="page"':''}>掲載終了・売却済み履歴</a>
 </nav>
 <div class="bulk"><button id="remove-selected" type="button" disabled>選択をお気に入りから外す</button><span id="selected-count" aria-live="polite">0件選択</span><span class="sub">進行中の買付・履歴は保持</span><span id="bulk-result" role="status"></span></div>
 <div class="tbl-wrap"><table><thead><tr>
@@ -554,6 +640,11 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  const refresh=()=>{const enabled=picks.filter(x=>!x.disabled),n=enabled.filter(x=>x.checked).length;count.textContent=n+'件選択';remove.disabled=!n;all.checked=!!enabled.length&&n===enabled.length;all.indeterminate=n>0&&n<enabled.length;};
  all.addEventListener('change',()=>{picks.filter(x=>!x.disabled).forEach(x=>x.checked=all.checked);refresh();});picks.forEach(x=>x.addEventListener('change',refresh));refresh();
  remove.addEventListener('click',async()=>{const selected=picks.filter(x=>!x.disabled&&x.checked);if(!selected.length)return;remove.disabled=true;all.disabled=true;let ok=0,fail=0;for(const x of selected){x.disabled=true;try{const r=await fetch('/api/property-favorites',{method:'POST',headers:{'Content-Type':'application/json'},body:x.dataset.favorite});if(!r.ok)throw Error('save');ok++;x.checked=false;const tr=x.closest('tr');tr.style.opacity='.5';}catch{fail++;x.disabled=false;}}result.textContent=ok+'件解除・'+fail+'件失敗。進行中の買付は一覧に残ります。履歴は保持されます。';if(!fail)location.reload();else{all.disabled=false;refresh();}});
+ document.querySelectorAll('.remove-one').forEach(btn=>btn.addEventListener('click',async()=>{
+  btn.disabled=true;
+  try{const r=await fetch('/api/property-favorites',{method:'POST',headers:{'Content-Type':'application/json'},body:btn.dataset.favorite});if(!r.ok)throw Error('save');location.reload();}
+  catch{btn.disabled=false;result.textContent='解除できませんでした。ページを更新して最新状態を確認してください。';}
+ }));
  const dlg=document.getElementById('ed'),frm=document.getElementById('ef'),ttl=document.getElementById('et');
  document.getElementById('ec').addEventListener('click',()=>dlg.close());
  document.querySelectorAll('.ebtn').forEach(btn=>{

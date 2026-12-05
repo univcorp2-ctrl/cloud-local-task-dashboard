@@ -45,7 +45,18 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
       WHERE favorite_key=? AND status='history_pending' AND EXISTS (
         SELECT 1 FROM property_favorites WHERE favorite_key=? AND selected=0 AND revision=?)`).bind(key,key,expected+1);
   if(b.legacyImport===true)await write.run();
-  else await db.batch([write,followUp]);
+  else if(!selected&&old?.selected===1){
+   const archive=db.prepare(`INSERT INTO property_favorite_lifecycle(favorite_key,revision,state,checked_at,source_url,evidence)
+    SELECT f.favorite_key,f.revision,'ended',strftime('%Y-%m-%dT%H:%M:%fZ','now'),COALESCE(p.source_url,''),'台帳で掲載終了・オーナーがお気に入り解除'
+    FROM property_favorites f JOIN property_favorite_tracker t ON t.canonical_id=f.favorite_key
+    LEFT JOIN properties p ON p.property_id=f.source_id
+    WHERE f.favorite_key=? AND f.revision=? AND f.selected=1 AND t.inventory_status='ended'
+    ON CONFLICT(favorite_key) DO UPDATE SET revision=excluded.revision,state='ended',checked_at=excluded.checked_at,
+    evidence=excluded.evidence,source_url=COALESCE(NULLIF(excluded.source_url,''),property_favorite_lifecycle.source_url)
+    WHERE property_favorite_lifecycle.state NOT IN ('ended','sold') OR property_favorite_lifecycle.revision<>excluded.revision`).bind(key,expected);
+   try{await db.batch([archive,write,followUp]);}
+   catch(e){if(!String(e).includes('no such table: property_favorite_lifecycle'))throw e;await db.batch([write,followUp]);}
+  }else await db.batch([write,followUp]);
   const saved=(await rows(db,withRequest+' WHERE f.favorite_key=?',[key]))[0];
   if(!saved||saved.selected!==selected||Number(saved.revision)!==expected+1)return jsonResponse({error:'revision_conflict',row:saved??null},409);
   return jsonResponse({row:saved});

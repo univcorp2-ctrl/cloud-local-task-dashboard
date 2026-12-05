@@ -97,6 +97,27 @@ describe('favorite progress tracker page, API, and MCP tools',()=>{
 
  });
 
+ it('keeps closed history grey and links only verified latest mail and REINS contacts',async()=>{
+  const row={canonical_id:'test',fav_selected:0,lc_state:'ended',lc_at:'2026-12-05T00:00:00Z',
+   p_name:'試験物件',p_price:450,t_offer:'sent',t_offer_price:350,t_floor:400,t_mail_summary:'接道資料待ち',
+   reins_raw:JSON.stringify({'元付会社':'試験REINS','元付電話':'03-1111-2222','元付担当者':'試験担当'}),
+   reins_url:'https://picks-agent.terass.com/search/test/reins/123',
+   lc_company:'掲載会社',mail_ref:'https://mail.google.com/mail/u/?authuser=fixture%40example.com#all/1a2435a262442125',
+   mail_result:'返信あり',mail_at:'2026-12-04T21:00:00Z'};
+  const db={prepare:()=>({bind:()=>({all:async()=>({success:true,results:[row]})})})} as unknown as D1Database;
+  expect(await listTrackerItems(db,{view:'active'})).toEqual([]);
+  const [x]=await listTrackerItems(db,{view:'closed'});
+  expect(x.archived).toBe(true);
+  expect(x.motozuke_company).toBe('試験REINS');
+  expect(x.contact_person).toBe('試験担当');
+  const doc=new JSDOM(renderFavoriteTrackerPage([x],{signal:'',area:'all',hideEnded:false,sort:'score',view:'closed'})).window.document;
+  expect(doc.querySelector('.row-closed')?.textContent).toContain('掲載終了（成約未確認）');
+  expect(doc.querySelector('.remove-one')).toBeNull();
+  expect(doc.querySelector('.mail-link')?.getAttribute('href')).toContain('#all/1a2435a262442125');
+  expect(doc.querySelector('details.comm')?.textContent).toContain('接道資料待ち');
+  expect(doc.querySelector('details.comm')?.textContent).toContain('350万円');
+ });
+
  it('supports owner API and kanashin-mcp property_tracker_list / property_tracker_update',async()=>{
   const db=mockTrackerDb();
   const ownerToken='fixture-owner-key-at-least-24-characters';
