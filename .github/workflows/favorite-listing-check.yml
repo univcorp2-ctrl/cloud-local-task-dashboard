@@ -31,11 +31,22 @@ jobs:
       - name: Ensure the existing terminal archive schema is installed
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-        run: npx --yes wrangler@4 d1 execute hiro-data --remote --file=property-listing-archive-v1.sql --json >/dev/null
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_D1_API_TOKEN || secrets.CF_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Missing Cloudflare D1 identity or token"; exit 1; }
+          status=$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/tcc-d1-preflight.json" --write-out '%{http_code}' \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" --header "Content-Type: application/json" \
+            --data '{"sql":"SELECT 1"}' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/d3e8b117-8e7f-409f-911b-894d53aa90ce/query")
+          echo "D1 read probe HTTP $status"
+          python -c 'import json,os,sys; p=json.load(open(os.environ["RUNNER_TEMP"]+"/tcc-d1-preflight.json")); print("Provider error codes:",[e.get("code") for e in p.get("errors",[])]); sys.exit(0 if p.get("success") else 1)'
+          if ! npx --yes wrangler@4 d1 execute hiro-data --remote --file=property-listing-archive-v1.sql --json >"$RUNNER_TEMP/tcc-d1-migration.log" 2>&1; then
+            python -c 'import os,re; s=open(os.environ["RUNNER_TEMP"]+"/tcc-d1-migration.log").read(); print("Migration provider codes:",re.findall(r"code:\s*(\d+)",s,re.I)); print("Authentication or authorization:",bool(re.search(r"authenticat|unauthorized|permission|forbidden",s,re.I))); print("SQL diagnostic:",bool(re.search(r"SQLITE|syntax error|no such table",s,re.I)))'
+            exit 1
+          fi
       - name: Check public listings and update private favorites
         env:
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_API_TOKEN: ${{ secrets.CF_D1_API_TOKEN || secrets.CF_API_TOKEN }}
           TCC_D1_ID: d3e8b117-8e7f-409f-911b-894d53aa90ce
         run: python scripts/check_favorite_listings.py
