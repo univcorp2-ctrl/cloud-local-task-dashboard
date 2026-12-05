@@ -27,6 +27,8 @@ export interface TrackerItem{
  structure:string;
  genre:string;
  score:number|null;
+ closure_reason?:string;
+ closure_at?:string;
  source_url:string;
  notion_page:string;
  notion_board_url:string;
@@ -110,7 +112,7 @@ function mapOfferStatus(rawOffer:string,trackerOffer:string):OfferStatus{
  return 'none';
 }
 
-export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:string;hideEnded?:boolean;sort?:string;limit?:number}={}):Promise<TrackerItem[]>{
+export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:string;hideEnded?:boolean;endedOnly?:boolean;sort?:string;limit?:number;all?:boolean}={}):Promise<TrackerItem[]>{
  const limit=Math.max(1,Math.min(200,Math.trunc(opts.limit??150)||150));
  const sql=`
   WITH targets AS (
@@ -138,7 +140,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
          t.deadline_at AS t_deadline, t.deadline_note AS t_deadline_note,
          t.auto_email_status AS t_email_status, t.auto_email_to AS t_email_to, t.auto_email_sent_at AS t_email_sent_at,
          t.last_mail_summary AS t_mail_summary, t.last_mail_at AS t_mail_at,
-         t.updated_by AS t_updated_by, t.updated_at AS t_updated_at,
+         t.updated_by AS t_updated_by, t.updated_at AS t_updated_at, a.reason AS closure_reason, a.observed_at AS closure_at,
          p.name AS p_name, p.address AS p_address, p.pref AS p_pref, p.station AS p_station,
          p.walk_min AS p_walk, p.price_man AS p_price, p.gross_yield AS p_yield,
          p.built_year AS p_built, p.structure AS p_structure, p.genre AS p_genre,
@@ -153,34 +155,34 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
   LEFT JOIN property_relay_queue q ON q.rowid=(SELECT q2.rowid FROM property_relay_queue q2 WHERE q2.canonical_id=d.canonical_id ORDER BY q2.updated_at DESC,q2.rowid DESC LIMIT 1)
   LEFT JOIN property_purchase_offers o ON o.rowid=(SELECT o2.rowid FROM property_purchase_offers o2 WHERE o2.canonical_id=d.canonical_id ORDER BY o2.updated_at DESC,o2.rowid DESC LIMIT 1)
   LEFT JOIN property_favorite_tracker t ON t.canonical_id=d.canonical_id
+   LEFT JOIN property_listing_archive a ON a.canonical_id=d.canonical_id
   LEFT JOIN properties p ON p.property_id=COALESCE(
     (SELECT p2.property_id FROM properties p2 WHERE p2.property_id=d.source_id LIMIT 1),
     (SELECT p3.property_id FROM properties p3 WHERE 'ad:'||p3.source_url=d.canonical_id ORDER BY CASE p3.source WHEN 'notion' THEN 0 ELSE 1 END, p3.last_seen DESC LIMIT 1)
   )
-  WHERE (f.selected IS NULL OR f.selected=1 OR o.status IN ('sent','negotiating','accepted','owner_requested') OR t.offer_status IN ('sent','negotiating','accepted','owner_requested'))
-  LIMIT ?
+  WHERE (f.selected IS NULL OR f.selected=1 OR o.status IN ('sent','negotiating','accepted','owner_requested') OR t.offer_status IN ('sent','negotiating','accepted','owner_requested') OR t.inventory_status='ended' OR t.grip_status='closed' OR a.canonical_id IS NOT NULL)
+  ORDER BY d.canonical_id LIMIT ? OFFSET ?
  `;
- const res=await db.prepare(sql).bind(limit).all<Doc>();
- if(!res.success)throw Error('tracker_query_failed');
-
- let items:TrackerItem[]=(res.results??[]).map(r=>{
+ const joined:Doc[]=[];
+ for(let offset=0;;offset+=limit){const res=await db.prepare(sql).bind(limit,offset).all<Doc>();if(!res.success)throw Error('tracker_query_failed');const rows=res.results??[];joined.push(...rows);if(!opts.all||rows.length<limit)break;if(offset>=10000)throw Error('tracker_limit_exceeded');}
+ let items:TrackerItem[]=joined.map(r=>{
   const raw=parseJson(r.p_raw),notion=parseJson(raw.notion),mz=parseJson(r.motozuke_json);
   const address=str(r.p_address);
   const label=str(r.p_name)||str(r.label)||str(r.canonical_id);
   const area=str(r.p_pref)||areaOf(address||label);
   const pStatus=str(r.p_status).toLowerCase();
   const saleConfirm=str(notion['販売確認']);
-  const endedByMaster=['inactive','sold','ended','closed','deleted'].includes(pStatus)||['掲載終了','販売終了','成約済','売却済'].includes(saleConfirm);
+  const endedByMaster=!!r.closure_reason||['inactive','sold','ended','closed','deleted'].includes(pStatus)||['掲載終了','販売終了','成約済','売却済'].includes(saleConfirm);
 
-  const inventory_status:InventoryStatus=VALID_INV.has(str(r.t_inv))?(str(r.t_inv) as InventoryStatus):(endedByMaster?'ended':pStatus==='active'?'available':'unknown');
+  const inventory_status:InventoryStatus=endedByMaster?'ended':VALID_INV.has(str(r.t_inv))?(str(r.t_inv) as InventoryStatus):(pStatus==='active'?'available':'unknown');
   const doc_status=mapDocStatus(str(r.doc_req_status),str(r.t_doc));
   const offer_status=mapOfferStatus(str(r.offer_tbl_status),str(r.t_offer));
-  const grip_status:GripStatus=VALID_GRIP.has(str(r.t_grip))?(str(r.t_grip) as GripStatus):(inventory_status==='ended'?'closed':doc_status==='received'||offer_status==='sent'||offer_status==='negotiating'||offer_status==='accepted'?'gripped':doc_status==='email_sent'||doc_status==='form_sent'?'checking':'unverified');
+  const grip_status:GripStatus=inventory_status==='ended'?'closed':VALID_GRIP.has(str(r.t_grip))?(str(r.t_grip) as GripStatus):(doc_status==='received'||offer_status==='sent'||offer_status==='negotiating'||offer_status==='accepted'?'gripped':doc_status==='email_sent'||doc_status==='form_sent'?'checking':'unverified');
   const rival_offers_count=r.t_rivals!=null&&r.t_rivals!==''?Math.trunc(Number(r.t_rivals)):null;
   const deadline_at=str(r.t_deadline);
 
   const computedSignal=computeAutoSignal({inventory_status,grip_status,doc_status,offer_status,rival_offers_count,deadline_at});
-  const signal:TrackerSignal=VALID_SIGNALS.has(str(r.t_signal))?(str(r.t_signal) as TrackerSignal):computedSignal;
+  const signal:TrackerSignal=inventory_status==='ended'||grip_status==='closed'?'red':VALID_SIGNALS.has(str(r.t_signal))?(str(r.t_signal) as TrackerSignal):computedSignal;
 
   const explicitCompany=str(mz.company)||str(notion['元付会社'])||str(raw['元付会社']);
   const listedCompany=str(raw['掲載会社商号'])||str(raw['sender.companyName'])||str(raw.company_name)||str(notion['仲介会社'])||str(notion['会社名']);
@@ -210,7 +212,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
    built_year:num(r.p_built),
    structure:str(r.p_structure),
    genre:str(r.p_genre),
-   score:num(r.p_score),
+   score:num(r.p_score),closure_reason:str(r.closure_reason),closure_at:str(r.closure_at),
    source_url:str(r.p_url)||(str(r.canonical_id).startsWith('ad:https://')?str(r.canonical_id).slice(3):''),
    notion_page:str(r.p_notion),
    notion_board_url:str(r.offer_board_url)||str(r.relay_board_url),
@@ -241,7 +243,8 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
 
  if(opts.signal&&VALID_SIGNALS.has(opts.signal))items=items.filter(x=>x.signal===opts.signal);
  if(opts.area&&opts.area!=='all')items=items.filter(x=>x.area===opts.area);
- if(opts.hideEnded)items=items.filter(x=>x.inventory_status!=='ended'&&x.grip_status!=='closed');
+ if(opts.endedOnly)items=items.filter(x=>x.inventory_status==='ended'||x.grip_status==='closed');
+  else if(opts.hideEnded)items=items.filter(x=>x.inventory_status!=='ended'&&x.grip_status!=='closed');
 
  const sort=opts.sort||'score';
  items.sort((a,b)=>{
@@ -359,7 +362,7 @@ const INV_LABEL:Record<InventoryStatus,string>={available:'在庫あり',negotia
 const DOC_LABEL:Record<DocStatus,string>={not_sent:'未請求',email_sent:'メール送信済',form_sent:'フォーム済',received:'資料受領済',hold:'保留',pending:'待機'};
 const OFF_LABEL:Record<OfferStatus,string>={none:'未依頼',owner_requested:'GO済・未送信',sent:'買付送信済',negotiating:'指値交渉中',accepted:'指値通過',rejected:'却下/見送り',withdrawn:'取下げ'};
 
-export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:string;area:string;hideEnded:boolean;sort:string}){
+export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:string;area:string;hideEnded:boolean;endedOnly?:boolean;sort:string}){
  const counts={total:items.length,green:0,yellow:0,red:0,offers:0,emails:0};
  for(const x of items){
   counts[x.signal]++;
@@ -367,8 +370,8 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
   if(x.motozuke_email)counts.emails++;
  }
  const qs=(patch:Record<string,string>)=>{
-  const u=new URLSearchParams({mode:'tracker',signal:params.signal,area:params.area,sort:params.sort,...(params.hideEnded?{hideEnded:'1'}:{}),...patch});
-  if(!u.get('hideEnded'))u.delete('hideEnded');
+  const u=new URLSearchParams({mode:'tracker',signal:params.signal,area:params.area,sort:params.sort,hideEnded:params.hideEnded?'1':'0',...(params.endedOnly?{endedOnly:'1'}:{}),...patch});
+  if(!u.get('hideEnded'))u.delete('hideEnded');if(!u.get('endedOnly'))u.delete('endedOnly');
   return '/api/private-kanashin?'+u.toString();
  };
  const rowsHtml=items.map(x=>{
@@ -400,7 +403,8 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
    price_negotiation_note:x.price_negotiation_note,rival_offers_count:x.rival_offers_count,rival_offers_note:x.rival_offers_note,
    deadline_at:x.deadline_at,deadline_note:x.deadline_note
   }));
-  return '<tr class="row-'+x.signal+'">'+
+  const ended=x.inventory_status==='ended'||x.grip_status==='closed';
+  return '<tr class="row-'+x.signal+(ended?' row-ended':'')+'">'+
    '<td class="select-cell"><input type="checkbox" class="pick" aria-label="'+esc(x.label)+'を選択" data-favorite="'+selection+'" '+(x.favorite_revision===null?'disabled':'')+'></td>'+
    '<td data-label="信号"><span class="sig sig-'+x.signal+'">'+esc(SIG_LABEL[x.signal])+'</span><div class="sub">'+esc(GRIP_LABEL[x.grip_status])+'</div></td>'+
    '<td class="num" data-label="点数">'+scoreHtml+'</td>'+
@@ -413,7 +417,7 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
    '<td data-label="買付・価格確認"><span class="bd '+(x.offer_status==='accepted'?'bd-g':x.offer_status==='rejected'?'bd-r':x.offer_status==='none'?'bd-na':'bd-y')+'">'+esc(OFF_LABEL[x.offer_status])+'</span> '+offerPriceTxt+(floorTxt||'<div class="sub">減額ライン未確認</div>')+(x.price_negotiation_note?'<div class="sub">'+esc(x.price_negotiation_note.slice(0,60))+'</div>':'')+'</td>'+
    '<td data-label="他の買付"><span class="bd '+rivalCls+'">'+esc(rivalTxt)+'</span>'+(x.rival_offers_note?'<div class="sub">'+esc(x.rival_offers_note)+'</div>':'')+'</td>'+
    '<td data-label="期限">'+(x.deadline_at?'<span class="bd '+dlCls+'">'+esc(x.deadline_at.slice(0,16))+'</span>':'<span class="bd bd-na">期限なし</span>')+(x.deadline_note?'<div class="sub">'+esc(x.deadline_note)+'</div>':'')+'</td>'+
-   '<td class="action-cell"><button type="button" class="ebtn" data-item="'+dataAttr+'">更新</button>'+(boardHref?' <a class="elink" target="_blank" rel="noopener noreferrer" href="'+esc(boardHref)+'">ボード</a>':'')+'</td>'+
+   '<td class="action-cell">'+(x.favorite_revision!==null?'<button type="button" class="remove-one" data-favorite="'+selection+'">お気に入りから外す</button>':'')+(ended?'<div class="closed-note">'+esc(x.closure_reason==='sold'?'売却済み（確定）':'掲載終了・終了理由未確定')+(x.closure_at?' / '+esc(x.closure_at.slice(0,10)):'')+'</div>':'<button type="button" class="ebtn" data-item="'+dataAttr+'">更新</button>')+(boardHref?' <a class="elink" target="_blank" rel="noopener noreferrer" href="'+esc(boardHref)+'">ボード</a>':'')+'</td>'+
   '</tr>';
  }).join('');
 
@@ -437,7 +441,7 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
 table{width:100%;border-collapse:collapse;min-width:1080px}
 th{background:#eef4f2;color:#173b37;font-size:12px;text-align:left;padding:10px 8px;border-bottom:2px solid #cbd7d3;position:sticky;top:0}
 td{padding:10px 8px;border-bottom:1px solid #e4ebe9;vertical-align:top}
-tr.row-green{background:#f0fdf4}tr.row-yellow{background:#fffbeb}tr.row-red{background:#fef2f2}
+tr.row-green{background:#f0fdf4}tr.row-yellow{background:#fffbeb}tr.row-red{background:#fef2f2}tr.row-ended{background:#e5e7eb;color:#374151;filter:grayscale(1)}tr.row-ended .closed-note{font-weight:700;margin-top:6px}.remove-one{min-height:44px;padding:8px;border:1px solid #64748b;border-radius:8px;background:#fff;color:#334155;font-weight:700;cursor:pointer;max-width:100%;margin-bottom:6px}
 .sig{display:inline-block;padding:3px 8px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
 .sig-green{background:#dcfce7;color:#166534;border:1px solid #86efac}
 .sig-yellow{background:#fef3c7;color:#92400e;border:1px solid #fcd34d}
@@ -486,9 +490,9 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  tbody .property-cell{grid-column:2/-1;grid-row:1}
  tbody td[data-label="信号"]{grid-column:2;grid-row:2}
  tbody td[data-label="点数"]{grid-column:3;grid-row:2}
- tbody td[data-label]:not([data-label="信号"]):not([data-label="点数"]){grid-column:auto}
- tbody td[data-label="在庫"],tbody td[data-label="買付・価格確認"],tbody td[data-label="期限"]{grid-column:2}
- tbody td[data-label="資料請求"],tbody td[data-label="他の買付"]{grid-column:3}
+ tbody td[data-label]:not([data-label="信号"]):not([data-label="点数"]){min-width:0}
+ tbody td[data-label="在庫"],tbody td[data-label="買付・価格確認"],tbody td[data-label="期限"]{grid-column:2!important}
+ tbody td[data-label="資料請求"],tbody td[data-label="他の買付"]{grid-column:3!important}
  tbody td[data-label]::before{content:attr(data-label);display:block;font-size:13px;font-weight:700;color:#52645e;margin-bottom:2px}
  tbody .action-cell{grid-column:3;align-self:end}
  .ttl{font-size:18px;font-weight:700;line-height:1.4}.spec,.contact,.links{font-size:15px;line-height:1.5}
@@ -524,7 +528,9 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  <a class="${params.area==='埼玉県'?'on':''}" href="${esc(qs({area:'埼玉県'}))}">埼玉</a>
  <a class="${params.area==='千葉県'?'on':''}" href="${esc(qs({area:'千葉県'}))}">千葉</a>
  <span class="sep"></span>
- <a class="${params.hideEnded?'on':''}" href="${esc(qs({hideEnded:params.hideEnded?'':'1'}))}">${params.hideEnded?'終了除外中':'終了も表示中'}</a>
+ <a class="${params.hideEnded&&!params.endedOnly?'on':''}" href="${esc(qs({hideEnded:'1',endedOnly:'',signal:''}))}">現役お気に入り</a>
+ <a class="${params.endedOnly?'on':''}" href="${esc(qs({hideEnded:'',endedOnly:'1',signal:''}))}">掲載終了・売却済み一覧</a>
+ <a class="${!params.hideEnded&&!params.endedOnly?'on':''}" href="${esc(qs({hideEnded:'0',endedOnly:'',signal:''}))}">全履歴</a>
  <span class="sep"></span>
  <a class="${params.sort==='score'?'on':''}" href="${esc(qs({sort:'score'}))}">点数順</a>
  <a class="${params.sort==='deadline'?'on':''}" href="${esc(qs({sort:'deadline'}))}">期限近い順</a>
@@ -560,6 +566,7 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  const refresh=()=>{const enabled=picks.filter(x=>!x.disabled),n=enabled.filter(x=>x.checked).length;count.textContent=n+'件選択';remove.disabled=!n;all.checked=!!enabled.length&&n===enabled.length;all.indeterminate=n>0&&n<enabled.length;};
  all.addEventListener('change',()=>{picks.filter(x=>!x.disabled).forEach(x=>x.checked=all.checked);refresh();});picks.forEach(x=>x.addEventListener('change',refresh));refresh();
  remove.addEventListener('click',async()=>{const selected=picks.filter(x=>!x.disabled&&x.checked);if(!selected.length)return;remove.disabled=true;all.disabled=true;let ok=0,fail=0;for(const x of selected){x.disabled=true;try{const r=await fetch('/api/property-favorites',{method:'POST',headers:{'Content-Type':'application/json'},body:x.dataset.favorite});if(!r.ok)throw Error('save');ok++;x.checked=false;const tr=x.closest('tr');tr.style.opacity='.5';}catch{fail++;x.disabled=false;}}result.textContent=ok+'件解除・'+fail+'件失敗。進行中の買付は一覧に残ります。履歴は保持されます。';if(!fail)location.reload();else{all.disabled=false;refresh();}});
+ document.querySelectorAll('.remove-one').forEach(btn=>btn.addEventListener('click',async()=>{btn.disabled=true;try{const r=await fetch('/api/property-favorites',{method:'POST',headers:{'Content-Type':'application/json'},body:btn.dataset.favorite});if(!r.ok)throw Error('save');location.reload();}catch{btn.disabled=false;alert('解除できませんでした。再読み込みして確認してください。');}}));
  const dlg=document.getElementById('ed'),frm=document.getElementById('ef'),ttl=document.getElementById('et');
  const back=document.getElementById('ed-back'),cancel=document.getElementById('ec'),save=frm.querySelector('.save'),scrollBody=frm.querySelector('.ed-body');
  let initial='',saving=false,opener=null;

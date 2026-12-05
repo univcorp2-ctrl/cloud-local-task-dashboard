@@ -14,6 +14,7 @@ export const onRequestGet:PagesFunction<Env>=async({request,env})=>{
    signal:u.get('signal')??'',
    area:u.get('area')??'all',
    hideEnded:u.get('hideEnded')==='1',
+   endedOnly:u.get('endedOnly')==='1',
    sort:u.get('sort')??'score',
    limit:Number(u.get('limit')??150)||150,
   });
