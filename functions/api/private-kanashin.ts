@@ -34,7 +34,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
      const endedOnly=params.get('endedOnly')==='1';
      const hideEnded=!endedOnly&&params.get('hideEnded')!=='0';
      const sort=params.get('sort')??'score';
-     const items=await listTrackerItems(env.HIRO_DATA,{signal:sig,area,hideEnded,endedOnly,sort});
+     const items=await listTrackerItems(env.HIRO_DATA,{signal:sig,area,hideEnded,endedOnly,sort,all:true});
      const trackerHtml=renderFavoriteTrackerPage(items,{signal:sig,area,hideEnded,endedOnly,sort});
      return new Response(trackerHtml,{headers:{
        'X-Property-UI-Version':UI_VERSION,'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive',

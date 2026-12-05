@@ -49,5 +49,5 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
   const saved=(await rows(db,withRequest+' WHERE f.favorite_key=?',[key]))[0];
   if(!saved||saved.selected!==selected||Number(saved.revision)!==expected+1)return jsonResponse({error:'revision_conflict',row:saved??null},409);
   return jsonResponse({row:saved});
- }catch{return jsonResponse({error:'favorite_write_failed'},503)}
+ }catch(e){if(String(e).includes('listing_archived'))return jsonResponse({error:'listing_archived'},409);return jsonResponse({error:'favorite_write_failed'},503)}
 };

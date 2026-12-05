@@ -27,6 +27,8 @@ export interface TrackerItem{
  structure:string;
  genre:string;
  score:number|null;
+ closure_reason?:string;
+ closure_at?:string;
  source_url:string;
  notion_page:string;
  notion_board_url:string;
@@ -110,7 +112,7 @@ function mapOfferStatus(rawOffer:string,trackerOffer:string):OfferStatus{
  return 'none';
 }
 
-export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:string;hideEnded?:boolean;endedOnly?:boolean;sort?:string;limit?:number}={}):Promise<TrackerItem[]>{
+export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:string;hideEnded?:boolean;endedOnly?:boolean;sort?:string;limit?:number;all?:boolean}={}):Promise<TrackerItem[]>{
  const limit=Math.max(1,Math.min(200,Math.trunc(opts.limit??150)||150));
  const sql=`
   WITH targets AS (
@@ -138,7 +140,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
          t.deadline_at AS t_deadline, t.deadline_note AS t_deadline_note,
          t.auto_email_status AS t_email_status, t.auto_email_to AS t_email_to, t.auto_email_sent_at AS t_email_sent_at,
          t.last_mail_summary AS t_mail_summary, t.last_mail_at AS t_mail_at,
-         t.updated_by AS t_updated_by, t.updated_at AS t_updated_at,
+         t.updated_by AS t_updated_by, t.updated_at AS t_updated_at, a.reason AS closure_reason, a.observed_at AS closure_at,
          p.name AS p_name, p.address AS p_address, p.pref AS p_pref, p.station AS p_station,
          p.walk_min AS p_walk, p.price_man AS p_price, p.gross_yield AS p_yield,
          p.built_year AS p_built, p.structure AS p_structure, p.genre AS p_genre,
@@ -153,24 +155,24 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
   LEFT JOIN property_relay_queue q ON q.rowid=(SELECT q2.rowid FROM property_relay_queue q2 WHERE q2.canonical_id=d.canonical_id ORDER BY q2.updated_at DESC,q2.rowid DESC LIMIT 1)
   LEFT JOIN property_purchase_offers o ON o.rowid=(SELECT o2.rowid FROM property_purchase_offers o2 WHERE o2.canonical_id=d.canonical_id ORDER BY o2.updated_at DESC,o2.rowid DESC LIMIT 1)
   LEFT JOIN property_favorite_tracker t ON t.canonical_id=d.canonical_id
+   LEFT JOIN property_listing_archive a ON a.canonical_id=d.canonical_id
   LEFT JOIN properties p ON p.property_id=COALESCE(
     (SELECT p2.property_id FROM properties p2 WHERE p2.property_id=d.source_id LIMIT 1),
     (SELECT p3.property_id FROM properties p3 WHERE 'ad:'||p3.source_url=d.canonical_id ORDER BY CASE p3.source WHEN 'notion' THEN 0 ELSE 1 END, p3.last_seen DESC LIMIT 1)
   )
-  WHERE (f.selected IS NULL OR f.selected=1 OR o.status IN ('sent','negotiating','accepted','owner_requested') OR t.offer_status IN ('sent','negotiating','accepted','owner_requested') OR t.inventory_status='ended' OR t.grip_status='closed')
-  LIMIT ?
+  WHERE (f.selected IS NULL OR f.selected=1 OR o.status IN ('sent','negotiating','accepted','owner_requested') OR t.offer_status IN ('sent','negotiating','accepted','owner_requested') OR t.inventory_status='ended' OR t.grip_status='closed' OR a.canonical_id IS NOT NULL)
+  ORDER BY d.canonical_id LIMIT ? OFFSET ?
  `;
- const res=await db.prepare(sql).bind(limit).all<Doc>();
- if(!res.success)throw Error('tracker_query_failed');
-
- let items:TrackerItem[]=(res.results??[]).map(r=>{
+ const joined:Doc[]=[];
+ for(let offset=0;;offset+=limit){const res=await db.prepare(sql).bind(limit,offset).all<Doc>();if(!res.success)throw Error('tracker_query_failed');const rows=res.results??[];joined.push(...rows);if(!opts.all||rows.length<limit)break;if(offset>=10000)throw Error('tracker_limit_exceeded');}
+ let items:TrackerItem[]=joined.map(r=>{
   const raw=parseJson(r.p_raw),notion=parseJson(raw.notion),mz=parseJson(r.motozuke_json);
   const address=str(r.p_address);
   const label=str(r.p_name)||str(r.label)||str(r.canonical_id);
   const area=str(r.p_pref)||areaOf(address||label);
   const pStatus=str(r.p_status).toLowerCase();
   const saleConfirm=str(notion['販売確認']);
-  const endedByMaster=['inactive','sold','ended','closed','deleted'].includes(pStatus)||['掲載終了','販売終了','成約済','売却済'].includes(saleConfirm);
+  const endedByMaster=!!r.closure_reason||['inactive','sold','ended','closed','deleted'].includes(pStatus)||['掲載終了','販売終了','成約済','売却済'].includes(saleConfirm);
 
   const inventory_status:InventoryStatus=endedByMaster?'ended':VALID_INV.has(str(r.t_inv))?(str(r.t_inv) as InventoryStatus):(pStatus==='active'?'available':'unknown');
   const doc_status=mapDocStatus(str(r.doc_req_status),str(r.t_doc));
@@ -210,7 +212,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
    built_year:num(r.p_built),
    structure:str(r.p_structure),
    genre:str(r.p_genre),
-   score:num(r.p_score),
+   score:num(r.p_score),closure_reason:str(r.closure_reason),closure_at:str(r.closure_at),
    source_url:str(r.p_url)||(str(r.canonical_id).startsWith('ad:https://')?str(r.canonical_id).slice(3):''),
    notion_page:str(r.p_notion),
    notion_board_url:str(r.offer_board_url)||str(r.relay_board_url),
@@ -368,7 +370,7 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
   if(x.motozuke_email)counts.emails++;
  }
  const qs=(patch:Record<string,string>)=>{
-  const u=new URLSearchParams({mode:'tracker',signal:params.signal,area:params.area,sort:params.sort,...(params.hideEnded?{hideEnded:'1'}:{}),...(params.endedOnly?{endedOnly:'1'}:{}),...patch});
+  const u=new URLSearchParams({mode:'tracker',signal:params.signal,area:params.area,sort:params.sort,hideEnded:params.hideEnded?'1':'0',...(params.endedOnly?{endedOnly:'1'}:{}),...patch});
   if(!u.get('hideEnded'))u.delete('hideEnded');if(!u.get('endedOnly'))u.delete('endedOnly');
   return '/api/private-kanashin?'+u.toString();
  };
@@ -415,7 +417,7 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
    '<td data-label="買付・価格確認"><span class="bd '+(x.offer_status==='accepted'?'bd-g':x.offer_status==='rejected'?'bd-r':x.offer_status==='none'?'bd-na':'bd-y')+'">'+esc(OFF_LABEL[x.offer_status])+'</span> '+offerPriceTxt+(floorTxt||'<div class="sub">減額ライン未確認</div>')+(x.price_negotiation_note?'<div class="sub">'+esc(x.price_negotiation_note.slice(0,60))+'</div>':'')+'</td>'+
    '<td data-label="他の買付"><span class="bd '+rivalCls+'">'+esc(rivalTxt)+'</span>'+(x.rival_offers_note?'<div class="sub">'+esc(x.rival_offers_note)+'</div>':'')+'</td>'+
    '<td data-label="期限">'+(x.deadline_at?'<span class="bd '+dlCls+'">'+esc(x.deadline_at.slice(0,16))+'</span>':'<span class="bd bd-na">期限なし</span>')+(x.deadline_note?'<div class="sub">'+esc(x.deadline_note)+'</div>':'')+'</td>'+
-   '<td class="action-cell">'+(x.favorite_revision!==null?'<button type="button" class="remove-one" data-favorite="'+selection+'">お気に入りから外す</button>':'')+(ended?'<div class="closed-note">掲載終了・売却済み履歴</div>':'<button type="button" class="ebtn" data-item="'+dataAttr+'">更新</button>')+(boardHref?' <a class="elink" target="_blank" rel="noopener noreferrer" href="'+esc(boardHref)+'">ボード</a>':'')+'</td>'+
+   '<td class="action-cell">'+(x.favorite_revision!==null?'<button type="button" class="remove-one" data-favorite="'+selection+'">お気に入りから外す</button>':'')+(ended?'<div class="closed-note">'+esc(x.closure_reason==='sold'?'売却済み（確定）':'掲載終了・終了理由未確定')+(x.closure_at?' / '+esc(x.closure_at.slice(0,10)):'')+'</div>':'<button type="button" class="ebtn" data-item="'+dataAttr+'">更新</button>')+(boardHref?' <a class="elink" target="_blank" rel="noopener noreferrer" href="'+esc(boardHref)+'">ボード</a>':'')+'</td>'+
   '</tr>';
  }).join('');
 
@@ -482,9 +484,9 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  tbody .property-cell{grid-column:2/-1;grid-row:1}
  tbody td[data-label="信号"]{grid-column:2;grid-row:2}
  tbody td[data-label="点数"]{grid-column:3;grid-row:2}
- tbody td[data-label]:not([data-label="信号"]):not([data-label="点数"]){grid-column:auto}
- tbody td[data-label="在庫"],tbody td[data-label="買付・価格確認"],tbody td[data-label="期限"]{grid-column:2}
- tbody td[data-label="資料請求"],tbody td[data-label="他の買付"]{grid-column:3}
+ tbody td[data-label]:not([data-label="信号"]):not([data-label="点数"]){min-width:0}
+ tbody td[data-label="在庫"],tbody td[data-label="買付・価格確認"],tbody td[data-label="期限"]{grid-column:2!important}
+ tbody td[data-label="資料請求"],tbody td[data-label="他の買付"]{grid-column:3!important}
  tbody td[data-label]::before{content:attr(data-label);display:block;font-size:13px;font-weight:700;color:#52645e;margin-bottom:2px}
  tbody .action-cell{grid-column:3;align-self:end}
  .ttl{font-size:18px;font-weight:700;line-height:1.4}.spec,.contact,.links{font-size:15px;line-height:1.5}
@@ -522,7 +524,7 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  <span class="sep"></span>
  <a class="${params.hideEnded&&!params.endedOnly?'on':''}" href="${esc(qs({hideEnded:'1',endedOnly:'',signal:''}))}">現役お気に入り</a>
  <a class="${params.endedOnly?'on':''}" href="${esc(qs({hideEnded:'',endedOnly:'1',signal:''}))}">掲載終了・売却済み一覧</a>
- <a class="${!params.hideEnded&&!params.endedOnly?'on':''}" href="${esc(qs({hideEnded:'',endedOnly:'',signal:''}))}">全履歴</a>
+ <a class="${!params.hideEnded&&!params.endedOnly?'on':''}" href="${esc(qs({hideEnded:'0',endedOnly:'',signal:''}))}">全履歴</a>
  <span class="sep"></span>
  <a class="${params.sort==='score'?'on':''}" href="${esc(qs({sort:'score'}))}">点数順</a>
  <a class="${params.sort==='deadline'?'on':''}" href="${esc(qs({sort:'deadline'}))}">期限近い順</a>
