@@ -3,6 +3,12 @@ on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/favorite-listing-check.yml
+      - property-favorite-lifecycle-v1.sql
+      - scripts/check_favorite_listings.py
 permissions:
   contents: read
 concurrency:

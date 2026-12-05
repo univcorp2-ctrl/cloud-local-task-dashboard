@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {JSDOM} from 'jsdom';
-import {computeAutoSignal,listTrackerItems,renderFavoriteTrackerPage,upsertTrackerItem} from '../favorite-tracker';
+import {computeAutoSignal,verifyGrip,listTrackerItems,renderFavoriteTrackerPage,upsertTrackerItem} from '../favorite-tracker';
 import {onRequestGet as trackerGet,onRequestPost as trackerPost} from '../../api/favorite-tracker';
 import {onRequestPost as kanashinMcpPost} from '../../api/kanashin-mcp';
 
@@ -13,6 +13,9 @@ function mockTrackerDb(){
    motozuke_json:JSON.stringify({company:'(株)東京ホーム',person:'担当A',drawing_url:'https://example.com/drawing.pdf',phone:'03-1111-2222',email:'info@tokyo.example'}),
    relay_board_url:'https://app.notion.com/p/board1',
    offer_tbl_status:'negotiating',offer_tbl_price:650,offer_conditions:'現金・現況有姿',
+   grip_evidence_json:JSON.stringify([
+    {result:'buy_offer_pdf_sent',direction:'out',at:'2026-12-03T02:00:00Z',ref:'https://mail.google.com/mail/#all/1a123456789abcde'},
+    {result:'buy_offer_received_first',direction:'in',at:'2026-12-03T03:00:00Z',ref:'https://mail.google.com/mail/#all/1a123456789abcdf'}]),
    t_signal:'green',t_grip:'gripped',t_inv:'available',t_doc:'received',t_offer:'negotiating',t_offer_price:650,t_floor:680,
    t_price_note:'680万まで減額可と回答',t_rivals:0,t_rivals_note:'先行買付なし',t_deadline:'2026-12-20 17:00',t_deadline_note:'年内決済希望',
    t_email_status:'sent',t_email_to:'info@tokyo.example',
@@ -59,7 +62,7 @@ function mockTrackerDb(){
 describe('favorite progress tracker page, API, and MCP tools',()=>{
  it('computes green/yellow/red signal and sorts items by score DESC',async()=>{
   expect(computeAutoSignal({inventory_status:'ended',grip_status:'closed',doc_status:'received',offer_status:'none',rival_offers_count:0,deadline_at:''})).toBe('red');
-  expect(computeAutoSignal({inventory_status:'available',grip_status:'gripped',doc_status:'received',offer_status:'negotiating',rival_offers_count:0,deadline_at:'2099-01-01'})).toBe('green');
+  expect(computeAutoSignal({inventory_status:'available',grip_status:'gripped',doc_status:'received',offer_status:'negotiating',rival_offers_count:0,deadline_at:'2099-01-01',verifiedFirst:true})).toBe('green');
   expect(computeAutoSignal({inventory_status:'available',grip_status:'checking',doc_status:'email_sent',offer_status:'none',rival_offers_count:1,deadline_at:'2099-01-01'})).toBe('yellow');
 
   const db=mockTrackerDb();
@@ -118,6 +121,40 @@ describe('favorite progress tracker page, API, and MCP tools',()=>{
   expect(doc.querySelector('details.comm')?.textContent).toContain('350万円');
  });
 
+ it('keeps return and save controls outside the scrollable fields and closes without a write',async()=>{
+  const items=await listTrackerItems(mockTrackerDb(),{sort:'score'});
+  const dom=new JSDOM(renderFavoriteTrackerPage(items,{signal:'',area:'all',hideEnded:false,sort:'score'}),{runScripts:'dangerously',beforeParse(win){
+   Object.defineProperty(win.HTMLDialogElement.prototype,'showModal',{value:function(){this.setAttribute('open','');}});
+   Object.defineProperty(win.HTMLDialogElement.prototype,'close',{value:function(){this.removeAttribute('open');}});
+  }});
+  const d=dom.window.document,dialog=d.querySelector<HTMLDialogElement>('#ed')!;
+  const trigger=d.querySelector<HTMLButtonElement>('.ebtn')!,back=d.querySelector<HTMLButtonElement>('#ed-back')!,cancel=d.querySelector<HTMLButtonElement>('#ec')!;
+  const body=d.querySelector<HTMLElement>('.ed-body')!,field=d.querySelector<HTMLInputElement>('[name="offer_price_man"]')!;
+  expect(back.closest('.ed-body')).toBeNull();
+  expect(d.querySelector('.save')?.closest('.ed-body')).toBeNull();
+  expect(back.type).toBe('button');
+  trigger.click();expect(dialog.open).toBe(true);
+  body.scrollTop=300;back.click();expect(dialog.open).toBe(false);
+  trigger.click();expect(body.scrollTop).toBe(0);
+  const before=field.value;field.value='999';
+  dom.window.confirm=()=>false;back.click();expect(dialog.open).toBe(true);expect(field.value).toBe('999');
+  dom.window.confirm=()=>true;cancel.click();expect(dialog.open).toBe(false);
+  trigger.click();expect(field.value).toBe(before);
+  dialog.dispatchEvent(new dom.window.Event('cancel',{cancelable:true}));expect(dialog.open).toBe(false);
+  dom.window.close();
+ });
+
+ it('does not promote a send, an unverified ranking, or superseded first place',()=>{
+  const p=(result:string,h:number,direction:string)=>({result,at:'2026-12-03T0'+h+':00:00Z',direction,ref:'https://mail.google.com/mail/#all/1a123456789abcde'});
+  const send=p('buy_offer_pdf_sent',1,'out'),receipt=p('buy_offer_received',2,'in'),first=p('buy_offer_rank_first',3,'in');
+  expect(verifyGrip([send]).stage).toBe('sent');
+  expect(verifyGrip([send,first]).stage).toBe('sent');
+  expect(verifyGrip([send,receipt]).stage).toBe('received');
+  expect(verifyGrip([send,receipt,first]).stage).toBe('first');
+  expect(verifyGrip([send,receipt,first,p('buy_offer_rank_not_first',4,'in')]).stage).toBe('not_first');
+  expect(verifyGrip([send,receipt,first,p('buy_offer_pdf_sent',4,'out')]).stage).toBe('sent');
+  expect(computeAutoSignal({inventory_status:'available',grip_status:'gripped',doc_status:'received',offer_status:'accepted',rival_offers_count:0,deadline_at:''})).not.toBe('green');
+ });
  it('supports owner API and kanashin-mcp property_tracker_list / property_tracker_update',async()=>{
   const db=mockTrackerDb();
   const ownerToken='fixture-owner-key-at-least-24-characters';
@@ -142,7 +179,8 @@ describe('favorite progress tracker page, API, and MCP tools',()=>{
   expect(postRes.status).toBe(200);
 
   const saved=await upsertTrackerItem(db,{canonicalId:'ad:https://suumo.jp/kanagawa/2',inventoryStatus:'available',gripStatus:'gripped',docStatus:'received',offerStatus:'accepted',sellerFloorMan:750,rivalOffersCount:0,updatedBy:'muse'},'muse');
-  expect(saved.signal).toBe('green');
+  expect(saved.signal).toBe('yellow');
+  expect(saved.grip_status).toBe('checking');
   expect(saved.seller_floor_man).toBe(750);
 
   const mcpEnv={KANASHIN_MCP_TOKEN:mcpToken,TCC_STATE:{},HIRO_DATA:db};

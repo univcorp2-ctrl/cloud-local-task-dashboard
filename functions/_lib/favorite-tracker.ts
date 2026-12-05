@@ -1,4 +1,5 @@
 import {areaOf} from './property-filters';
+import {renderInvestmentScenario,investmentScenarioScript,investmentScenarioStyle} from './investment-scenario';
 import {directRef} from '../api/property-evidence';
 
 export type TrackerSignal='green'|'yellow'|'red';
@@ -61,6 +62,7 @@ export interface TrackerItem{
  spec_audit:string;
  contact_url:string;
  archived:boolean;
+ grip_evidence:GripEvidence;
  updated_by:string;
  updated_at:string;
 }
@@ -83,6 +85,28 @@ const parseJson=(v:unknown):Doc=>{
 };
 const safeHref=(u:string)=>{try{const p=new URL(u);return p.protocol==='https:'&&!p.username&&!p.password?p.href:''}catch{return ''}};
 
+export type GripEvidence={stage:'unverified'|'sent'|'received'|'not_first'|'first'; sent:string; received:string; rank:string};
+export function verifyGrip(raw:unknown):GripEvidence{
+ let list:Doc[]=[];
+ try{const x=typeof raw==='string'?JSON.parse(raw):raw;if(Array.isArray(x))list=x;}catch{/* missing evidence */}
+ const e=list.flatMap(x=>{
+  if(!x||typeof x!=='object')return [];
+  const url=directRef({thread_ref:x.ref}),at=Date.parse(str(x.at));
+  return url.startsWith('https://mail.google.com/')&&Number.isFinite(at)?[{url,at,result:str(x.result),direction:str(x.direction)}]:[];
+ }).sort((a,b)=>b.at-a.at);
+ const sent=e.find(x=>x.result==='buy_offer_pdf_sent'&&['out','outbound','sent'].includes(x.direction));
+ const result:GripEvidence={stage:'unverified',sent:sent?.url??'',received:'',rank:''};
+ if(!sent)return result;
+ result.stage='sent';
+ const subsequent=e.filter(x=>x.at>sent.at&&['in','inbound','received','reply'].includes(x.direction));
+ const receipt=subsequent.find(x=>['buy_offer_received','buy_offer_received_first'].includes(x.result));
+ if(!receipt)return result;
+ result.stage='received';result.received=receipt.url;
+ const rank=subsequent.find(x=>x.at>=receipt.at&&['buy_offer_rank_first','buy_offer_received_first','buy_offer_rank_not_first','buy_offer_rank_unknown'].includes(x.result));
+ if(rank?.result==='buy_offer_rank_not_first'){result.stage='not_first';result.rank=rank.url;}
+ if(rank&&['buy_offer_rank_first','buy_offer_received_first'].includes(rank.result)){result.stage='first';result.rank=rank.url;}
+ return result;
+}
 export function computeAutoSignal(item:{
  inventory_status:InventoryStatus;
  grip_status:GripStatus;
@@ -90,6 +114,7 @@ export function computeAutoSignal(item:{
  offer_status:OfferStatus;
  rival_offers_count:number|null;
  deadline_at:string;
+ verifiedFirst?:boolean;
 }):TrackerSignal{
  if(item.inventory_status==='ended'||item.grip_status==='closed'||item.offer_status==='rejected')return 'red';
  if(item.deadline_at){
@@ -97,8 +122,7 @@ export function computeAutoSignal(item:{
   if(Number.isFinite(t)&&(t-Date.now())<=48*3600*1000)return 'red';
  }
  if(item.rival_offers_count!==null&&item.rival_offers_count>=2)return 'red';
- if(item.offer_status==='accepted')return 'green';
- if(item.grip_status==='gripped'&&item.inventory_status!=='under_offer'&&(item.doc_status==='received'||item.offer_status==='sent'||item.offer_status==='negotiating'))return 'green';
+ if(item.verifiedFirst&&item.grip_status==='gripped')return 'green';
  if(item.grip_status==='ungripped'&&(item.doc_status==='not_sent'||item.doc_status==='hold'))return 'red';
  return 'yellow';
 }
@@ -144,6 +168,14 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
          lc.state AS lc_state,lc.checked_at AS lc_at,lc.source_url AS lc_url,lc.price_man AS lc_price,lc.specs_json AS lc_specs,
          lc.company AS lc_company,lc.person AS lc_person,lc.phone AS lc_phone,lc.email AS lc_email,
          rr.raw_json AS reins_raw,rr.source_url AS reins_url,
+         (SELECT json_group_array(json_object('result',ge.result,'direction',ge.direction,'ref',ge.thread_ref,'at',ge.at))
+          FROM (SELECT gl.result,gl.direction,gl.thread_ref,COALESCE(NULLIF(gl.event_at,''),NULLIF(gl.sent_at,'')) AS at
+           FROM send_log gl WHERE gl.evidence_kind='gmail_message_read'
+            AND gl.result IN ('buy_offer_pdf_sent','buy_offer_received','buy_offer_received_first','buy_offer_rank_first','buy_offer_rank_not_first','buy_offer_rank_unknown')
+            AND (gl.source_url=p.source_url OR gl.source_url IN (
+              SELECT vi.source_url FROM v_property_identity vi WHERE vi.canonical_id=d.canonical_id
+               AND vi.retired_alias=0 AND vi.identity_state IN ('exact_ad','confirmed_target')))
+           ORDER BY julianday(COALESCE(NULLIF(gl.event_at,''),NULLIF(gl.sent_at,''))) DESC,gl.rowid DESC LIMIT 40) ge) AS grip_evidence_json,
          m.result AS mail_result,m.thread_ref AS mail_ref,COALESCE(NULLIF(m.event_at,''),NULLIF(m.sent_at,'')) AS mail_at,
          CASE WHEN f.selected=1 THEN f.revision END AS fav_revision, f.source_id AS fav_source_id, f.source AS fav_source,
          dr.status AS doc_req_status, dr.note AS doc_req_note,
@@ -225,12 +257,14 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
   const inventory_status:InventoryStatus=closure?'ended':VALID_INV.has(str(r.t_inv))?(str(r.t_inv) as InventoryStatus):(endedByMaster?'ended':pStatus==='active'?'available':'unknown');
   const doc_status=mapDocStatus(str(r.doc_req_status),str(r.t_doc));
   const offer_status=mapOfferStatus(str(r.offer_tbl_status),str(r.t_offer));
-  const grip_status:GripStatus=VALID_GRIP.has(str(r.t_grip))?(str(r.t_grip) as GripStatus):(inventory_status==='ended'?'closed':doc_status==='received'||offer_status==='sent'||offer_status==='negotiating'||offer_status==='accepted'?'gripped':doc_status==='email_sent'||doc_status==='form_sent'?'checking':'unverified');
+  const grip_evidence=verifyGrip(r.grip_evidence_json);
+  const grip_status:GripStatus=inventory_status==='ended'||str(r.t_grip)==='closed'?'closed':grip_evidence.stage==='first'?'gripped':
+   grip_evidence.stage==='not_first'?'ungripped':grip_evidence.stage==='sent'||grip_evidence.stage==='received'?'checking':'unverified';
   const rival_offers_count=r.t_rivals!=null&&r.t_rivals!==''?Math.trunc(Number(r.t_rivals)):null;
   const deadline_at=str(r.t_deadline);
 
-  const computedSignal=computeAutoSignal({inventory_status,grip_status,doc_status,offer_status,rival_offers_count,deadline_at});
-  const signal:TrackerSignal=VALID_SIGNALS.has(str(r.t_signal))?(str(r.t_signal) as TrackerSignal):computedSignal;
+  const computedSignal=computeAutoSignal({inventory_status,grip_status,doc_status,offer_status,rival_offers_count,deadline_at,verifiedFirst:grip_evidence.stage==='first'});
+  const signal:TrackerSignal=computedSignal;
 
   const reins=parseJson(r.reins_raw);
   const reinsCompany=str(reins['元付会社'])||str(reins['掲載会社商号']);
@@ -284,7 +318,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
    motozuke_phone,
    motozuke_email,
    signal,
-   grip_status,
+   grip_status,grip_evidence,
    inventory_status,
    doc_status,
    offer_status,
@@ -344,7 +378,8 @@ export async function upsertTrackerItem(db:D1Database,input:Doc,actor:string){
   return v;
  };
  const inv=pick('inventoryStatus','inventory_status',VALID_INV,'unknown') as InventoryStatus;
- const grip=pick('gripStatus','grip_status',VALID_GRIP,'unverified') as GripStatus;
+ const claimedGrip=pick('gripStatus','grip_status',VALID_GRIP,'unverified') as GripStatus;
+ const grip=claimedGrip==='gripped'?'checking':claimedGrip;
  const doc=pick('docStatus','doc_status',VALID_DOC,'pending') as DocStatus;
  const offer=pick('offerStatus','offer_status',VALID_OFFER,'none') as OfferStatus;
 
@@ -382,7 +417,7 @@ export async function upsertTrackerItem(db:D1Database,input:Doc,actor:string){
  if('signal' in input&&str(input.signal)&&str(input.signal)!=='auto'){
   const sv=str(input.signal);
   if(!VALID_SIGNALS.has(sv))throw Error('invalid_signal');
-  signal=sv as TrackerSignal;
+  signal=sv==='green'?'yellow':sv as TrackerSignal;
  }else{
   signal=computeAutoSignal({inventory_status:inv,grip_status:grip,doc_status:doc,offer_status:offer,rival_offers_count:rivalInt,deadline_at:deadlineAt});
  }
@@ -471,6 +506,8 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
   const statusLabel=x.closure==='sold'?'売却済み（原掲載で確認）':x.closure?'掲載終了（成約未確認）':INV_LABEL[x.inventory_status];
   const sourceContact=x.contact_url?'<a href="'+esc(x.contact_url)+'" target="_blank" rel="noopener noreferrer">連絡先の出典 ↗</a>':'';
   const emailLink=x.latest_email_url?'<a class="mail-link" href="'+esc(x.latest_email_url)+'" target="_blank" rel="noopener noreferrer">最新メール原文 ↗</a>':'<span>メール原文未照合</span>';
+  const stages={unverified:'正式PDF送信未確認',sent:'PDF送信済・受領未確認',received:'受領済・一番手未確認',not_first:'二番手以降・グリップなし',first:'一番手確認済・グリップ済み'};
+  const gripLinks=[['送信PDFのメール',x.grip_evidence.sent],['受領返信',x.grip_evidence.received],['番手の原文',x.grip_evidence.rank]].map(([label,link])=>link?'<a href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">'+label+' ↗</a>':'').filter(Boolean).join(' ｜ ');
   const comm='<details class="comm"><summary>価格・在庫・やり取りの要約</summary><dl>'+
    '<dt>売出価格</dt><dd>'+esc(x.observed_price_man!=null?x.observed_price_man.toLocaleString('ja-JP')+'万円（掲載元）':priceTxt+'（DB登録・現在額は未確認）')+'</dd><dt>売主の価格回答</dt><dd>'+esc(x.seller_floor_man!==null?x.seller_floor_man+'万円（記録値）':'未確認')+'</dd>'+
    '<dt>こちらの打診・買付</dt><dd>'+esc(OFF_LABEL[x.offer_status])+offerPriceTxt+'</dd><dt>在庫状況</dt><dd>'+esc(statusLabel+(x.observed_at?' / 掲載確認 '+x.observed_at:''))+'</dd>'+
@@ -479,12 +516,12 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
    '<dt>やり取り要約（台帳）</dt><dd>'+esc(x.last_mail_summary||'要約未登録')+'</dd></dl></details>';
   return '<tr class="row-'+x.signal+(x.closure?' row-closed':'')+'">'+
    '<td class="select-cell"><input type="checkbox" class="pick" aria-label="'+esc(x.label)+'を選択" data-favorite="'+selection+'" '+(x.favorite_revision===null?'disabled':'')+'></td>'+
-   '<td data-label="信号"><span class="sig sig-'+x.signal+'">'+esc(SIG_LABEL[x.signal])+'</span><div class="sub">'+esc(GRIP_LABEL[x.grip_status])+'</div></td>'+
+   '<td data-label="信号"><span class="sig sig-'+x.signal+'">'+esc(SIG_LABEL[x.signal])+'</span><div class="sub">'+esc(x.grip_status==='closed'?'終了':stages[x.grip_evidence.stage])+'</div>'+gripLinks+'</td>'+
    '<td class="num" data-label="点数">'+scoreHtml+'</td>'+
    '<td class="property-cell"><div class="ttl">'+(href?'<a target="_blank" rel="noopener noreferrer" href="'+esc(href)+'">'+esc(x.label)+'</a>':esc(x.label))+'</div>'+
      '<div class="spec"><span class="area">'+esc(x.area)+'</span> '+esc(x.station||'駅未確認')+' / '+esc(walkTxt)+' / <b>'+esc(priceTxt)+'</b> / <b>'+esc(yieldTxt)+'</b> / '+esc(builtTxt)+' / '+esc(structTxt)+' / 土地 '+esc(x.land_m2!=null?x.land_m2+'㎡':'未確認')+' / 建物 '+esc(x.building_m2!=null?x.building_m2+'㎡':'未確認')+'</div>'+
      '<div class="sub spec-audit">'+esc(x.spec_audit)+'</div>'+
-     '<div class="links">'+(adHref?'<a target="_blank" rel="noopener noreferrer" href="'+esc(adHref)+'">元広告 ↗</a>':'<span>元広告未取得</span>')+(documentHref?' <a target="_blank" rel="noopener noreferrer" href="'+esc(documentHref)+'">販売図面 ↗</a>':' <span>図面URL未取得</span>')+'</div>'+contactHtml+sourceContact+'<div class="mail-progress">'+emailLink+comm+'</div>'+
+     '<div class="links">'+(adHref?'<a target="_blank" rel="noopener noreferrer" href="'+esc(adHref)+'">元広告 ↗</a>':'<span>元広告未取得</span>')+(documentHref?' <a target="_blank" rel="noopener noreferrer" href="'+esc(documentHref)+'">販売図面 ↗</a>':' <span>図面URL未取得</span>')+'</div>'+contactHtml+sourceContact+'<div class="mail-progress">'+emailLink+comm+'</div>'+renderInvestmentScenario(x.observed_price_man??x.price_man,x.built_year,x.structure)+
    '</td>'+
    '<td data-label="在庫"><span class="bd '+(x.inventory_status==='available'?'bd-g':x.inventory_status==='ended'?'bd-r':'bd-y')+'">'+esc(statusLabel)+'</span></td>'+
    '<td data-label="資料請求"><span class="bd '+(x.doc_status==='received'?'bd-g':x.doc_status==='hold'||x.doc_status==='not_sent'?'bd-r':'bd-y')+'">'+esc(DOC_LABEL[x.doc_status])+'</span><div class="sub">'+emailBadge+'</div></td>'+
@@ -529,12 +566,18 @@ tr.row-green{background:#f0fdf4}tr.row-yellow{background:#fffbeb}tr.row-red{back
 .sub{font-size:11px;color:#52645e;margin-top:3px}
 .ebtn{padding:5px 10px;border-radius:6px;border:1px solid #0f5c56;background:#fff;color:#0f5c56;font-weight:700;cursor:pointer}
 .ebtn:hover{background:#0f5c56;color:#fff}.elink{font-size:12px;color:#0f5c56;margin-left:4px}
-dialog{border:1px solid #b6c6c1;border-radius:12px;padding:18px;max-width:540px;width:94vw;box-shadow:0 14px 40px rgba(0,0,0,.2)}
-dialog h2{margin:0 0 10px;font-size:17px}.fg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+dialog{border:1px solid #b6c6c1;border-radius:12px;padding:0;max-width:540px;width:94vw;max-height:90vh;max-height:90dvh;overflow:hidden;box-shadow:0 14px 40px rgba(0,0,0,.2)}
+dialog::backdrop{background:rgba(0,0,0,.25)}
+#ef{display:flex;flex-direction:column;max-height:calc(90vh - 2px);max-height:calc(90dvh - 2px);min-height:0}
+.ed-head{flex:none;display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid #d5dfdc;background:#fff}
+.ed-head h2{flex:1;min-width:0;overflow-wrap:anywhere;margin:0}
+.ed-close{flex:none;min-height:44px;padding:8px 12px;border:1px solid #b6c6c1;border-radius:8px;background:#fff;color:#0f5c56;font:inherit;font-weight:700;cursor:pointer}
+.ed-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:14px}
+dialog h2{margin:0;font-size:17px}.fg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .fg label{display:flex;flex-direction:column;font-size:12px;font-weight:700;gap:4px}.fg .full{grid-column:1/-1}
 .fg input,.fg select{padding:7px 8px;border:1px solid #b6c6c1;border-radius:6px;font:inherit}
-.acts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
-.acts button{padding:8px 14px;border-radius:8px;border:1px solid #b6c6c1;font-weight:700;cursor:pointer}
+.acts{flex:none;display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid #d5dfdc;background:#fff}
+.acts button{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid #b6c6c1;font-weight:700;cursor:pointer}
 .acts .save{background:#0f5c56;color:#fff;border-color:#0f5c56}
 .bulk{position:sticky;top:0;z-index:5;background:#fff;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px;border:1px solid #d5dfdc;border-radius:10px}
 .bulk button{min-height:44px;font-size:15px;font-weight:700;border:1px solid #0f5c56;border-radius:8px;background:#fff;color:#0f5c56;padding:8px}
@@ -565,12 +608,13 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  tbody .action-cell{grid-column:3;align-self:end}
  .ttl{font-size:18px;font-weight:700;line-height:1.4}.spec,.contact,.links{font-size:15px;line-height:1.5}
  .sub,.sig,.bd{font-size:13px;white-space:normal}.sc{font-size:16px}.ebtn{min-height:44px;width:100%;font-size:16px}
- dialog{max-height:90dvh;overflow:auto;padding:12px}.fg{grid-template-columns:1fr}.fg label{font-size:15px}.fg input,.fg select{font-size:16px;min-height:44px}.acts button{min-height:44px;font-size:16px}
+ dialog{width:calc(100% - 16px);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}#ef{max-height:calc(100vh - 26px);max-height:calc(100dvh - 26px)}.ed-head{padding:8px 10px}.ed-head h2{font-size:15px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ed-close{font-size:16px}.ed-body{padding:12px}.fg{grid-template-columns:1fr}.fg label{font-size:15px;min-width:0}.fg input,.fg select{font-size:16px;min-height:44px;min-width:0;width:100%}.acts button{min-height:44px;font-size:16px;flex:1}
 }
 tr.row-closed{filter:grayscale(1);background:#e8ebed!important}
 tr.row-closed td{background:#e8ebed!important}
 .remove-one,.mail-link,.lifecycle-tabs a{display:inline-block;padding:8px 10px;min-height:40px;margin:4px 4px 4px 0}
 .lifecycle-tabs{margin-bottom:8px}.comm{padding:5px 0}.comm summary{cursor:pointer}.comm dt{font-weight:650}.comm dd{margin:0 0 7px;overflow-wrap:anywhere}.mail-progress{padding-top:4px}
+${investmentScenarioStyle}
 </style></head><body><main class="wrap">
 <header class="top">
  <div><h1>📊 お気に入り物件 進捗・買付・タイムリミット一覧表</h1>
@@ -616,12 +660,12 @@ tr.row-closed td{background:#e8ebed!important}
  <th class="select-cell"><input id="select-all" type="checkbox" aria-label="全件選択"></th><th>信号 / グリップ</th><th>点数</th><th class="property-head">物件・価格・利回り・進捗・連絡先</th>
  <th>在庫</th><th>資料請求 / 自動メール</th><th>買付・指値・減額ライン</th><th>ライバル買付</th><th>タイムリミット</th><th>操作</th>
 </tr></thead><tbody>${rowsHtml||'<tr><td colspan="10">該当するお気に入り・買付対象物件がありません。</td></tr>'}</tbody></table></div>
-<dialog id="ed"><form id="ef" method="dialog">
- <h2 id="et">進捗を更新</h2>
+<dialog id="ed" aria-labelledby="et"><form id="ef" method="dialog">
+ <header class="ed-head"><button type="button" id="ed-back" class="ed-close" autofocus>&larr; &#25147;&#12427;</button><h2 id="et">進捗を更新</h2></header>
  <input type="hidden" name="canonical_id">
- <div class="fg">
+ <div class="ed-body"><div class="fg">
   <label>信号色<select name="signal"><option value="auto">自動判定</option><option value="green">🟢 グリーン（順調/グリップ）</option><option value="yellow">🟡 イエロー（要確認/交渉中）</option><option value="red">🔴 レッド（緊急/終了）</option></select></label>
-  <label>グリップ状態<select name="grip_status"><option value="gripped">グリップ中</option><option value="checking">確認中</option><option value="ungripped">未グリップ</option><option value="closed">終了</option><option value="unverified">未確認</option></select></label>
+  <label>グリップ状態<select name="grip_status"><option value="gripped" disabled>グリップ済み（メール証跡から自動判定）</option><option value="checking">確認中</option><option value="ungripped">未グリップ</option><option value="closed">終了</option><option value="unverified">未確認</option></select></label>
   <label>在庫状況<select name="inventory_status"><option value="available">在庫あり</option><option value="negotiating">商談中</option><option value="under_offer">申込あり</option><option value="ended">終了/成約済</option><option value="unknown">未確認</option></select></label>
   <label>資料請求<select name="doc_status"><option value="pending">待機</option><option value="not_sent">未請求</option><option value="email_sent">メール送信済</option><option value="form_sent">フォーム送信済</option><option value="received">資料受領済</option><option value="hold">保留</option></select></label>
   <label>買付ステータス<select name="offer_status"><option value="none">未依頼</option><option value="owner_requested">本人GO済・未送信</option><option value="sent">買付送信済</option><option value="negotiating">指値交渉中</option><option value="accepted">指値通過</option><option value="rejected">却下/見送り</option><option value="withdrawn">取下げ</option></select></label>
@@ -632,7 +676,7 @@ tr.row-closed td{background:#e8ebed!important}
   <label>期限メモ<input type="text" name="deadline_note" placeholder="例: 2番手締切"></label>
   <label class="full">指値・交渉メモ<input type="text" name="price_negotiation_note" placeholder="例: 700万まで減額可と回答あり"></label>
   <label class="full">ライバル状況メモ<input type="text" name="rival_offers_note" placeholder="例: 1番手あり・融資特約つき"></label>
- </div>
+ </div></div>
  <div class="acts"><button type="button" id="ec">キャンセル</button><button type="submit" class="save">保存</button></div>
 </form></dialog>
 <script>(function(){
@@ -646,22 +690,28 @@ tr.row-closed td{background:#e8ebed!important}
   catch{btn.disabled=false;result.textContent='解除できませんでした。ページを更新して最新状態を確認してください。';}
  }));
  const dlg=document.getElementById('ed'),frm=document.getElementById('ef'),ttl=document.getElementById('et');
- document.getElementById('ec').addEventListener('click',()=>dlg.close());
+ const back=document.getElementById('ed-back'),cancel=document.getElementById('ec'),save=frm.querySelector('.save'),scrollBody=frm.querySelector('.ed-body');
+ let initial='',saving=false,opener=null;
+ const snapshot=()=>JSON.stringify(Array.from(new FormData(frm).entries()));
+ const closeEditor=()=>{if(saving)return;if(snapshot()!==initial&&!window.confirm('♁0⁄5⌸4ሹ8≹3☵6ቃ4ぷ2⚂0ሷ5ሹ0└7ቂ6ቁ4ሷ7ሶ3攱1'))return;dlg.close();if(opener)opener.focus({preventScroll:true});};
+ back.addEventListener('click',closeEditor);cancel.addEventListener('click',closeEditor);
+ dlg.addEventListener('cancel',e=>{e.preventDefault();closeEditor();});
  document.querySelectorAll('.ebtn').forEach(btn=>{
   btn.addEventListener('click',()=>{
    const d=JSON.parse(btn.getAttribute('data-item')||'{}');
    ttl.textContent='進捗更新：'+(d.label||'');
    for(const [k,v] of Object.entries(d)){const el=frm.elements.namedItem(k);if(el)el.value=v==null?'':String(v);}
-   dlg.showModal();
+   initial=snapshot();opener=btn;dlg.showModal();scrollBody.scrollTop=0;back.focus({preventScroll:true});
   });
  });
  frm.addEventListener('submit',async e=>{
-  e.preventDefault();
+  e.preventDefault();if(saving)return;saving=true;back.disabled=cancel.disabled=save.disabled=true;
   const fd=new FormData(frm),body={};
   for(const [k,v] of fd.entries())body[k]=v;
   try{const r=await fetch('/api/favorite-tracker',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  if(r.ok){dlg.close();location.reload();}else{alert('保存に失敗しました ('+r.status+')');}}catch{alert('通信に失敗しました。入力内容を保持しています。');}
+  if(r.ok){dlg.close();location.reload();}else{alert('保存に失敗しました ('+r.status+')');}}catch{alert('通信に失敗しました。入力内容を保持しています。');}finally{saving=false;back.disabled=cancel.disabled=save.disabled=false;}
  });
-})();</script>
+})();
+${investmentScenarioScript}</script>
 </main></body></html>`;
 }
