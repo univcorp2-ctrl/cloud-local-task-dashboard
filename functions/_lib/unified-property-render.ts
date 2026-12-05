@@ -410,12 +410,13 @@ async function openEvidence(b){
    if(!d.status){status.textContent=d.workerOnline?'まだ調査依頼はありません。':'調査依頼なし・実行PCの応答なし。';return}
    const steps={collecting:'保存済み資料・連絡履歴を照合中',source_check:'掲載元の現在の価格・販売状況を確認中',hold:'調査が止まっています'};
    status.textContent=(detailStates[d.status]||d.status)+(steps[d.evidence?.stage]?' ｜ '+steps[d.evidence.stage]:'')+(d.updatedAt?' ｜ 更新 '+jst(d.updatedAt):'');
-   if(['queued','running'].includes(d.status)&&!d.workerOnline)status.append(' ｜ 実行PCの応答なし');
+   if(['queued','running'].includes(d.status)&&!d.workerOnline)status.append(' ｜ 依頼は保存済み・実行PCの復帰待ち');
+   if(d.workerUpdatedAt&&!d.workerOnline)status.append('（最終応答 '+jst(d.workerUpdatedAt)+'）');
    if(d.leaseUntil&&d.status==='running')status.append(' ｜ 停止判定 '+jst(d.leaseUntil));
    if(d.evidence?.summary){const p=document.createElement('p');p.textContent=String(d.evidence.summary);status.append(p)}
    for(const item of d.evidence?.sources||[]){if(!item.source_url)continue;try{const url=new URL(item.source_url);if(url.protocol!=='https:'||url.username||url.password)continue;const a=document.createElement('a');a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(item.source||'掲載元')+'（DB記録 '+(item.last_seen||'日付未取得')+'）';const p=document.createElement('p');p.append(a);status.append(p)}catch{}}
    if(d.evidence?.research_report){const report=document.createElement('details');const summary=document.createElement('summary');summary.textContent='AI調査レポート（原証は個別確認）';const p=document.createElement('p');p.style.whiteSpace='pre-wrap';p.textContent=String(d.evidence.research_report);report.append(summary,p);status.append(report)}clearTimeout(detailPolls.get(card));
-   if(['queued','running'].includes(d.status)&&card.isConnected&&d.workerOnline)detailPolls.set(card,setTimeout(()=>void checkDetailStatus(card),15000));
+   if(['queued','running'].includes(d.status)&&card.isConnected)detailPolls.set(card,setTimeout(()=>void checkDetailStatus(card),d.workerOnline?15000:60000));
   }catch{status.textContent='調査の進捗を取得できません。「調査の進捗」を押すと再取得できます。'}
  }
  async function requestDetailCheck(b){
@@ -423,7 +424,7 @@ async function openEvidence(b){
   b.disabled=true;status.textContent='AI調査の受付を確認中…';
   try{const r=await fetch('/api/property-detail-check',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:f.dataset.fav,id:f.dataset.sourceId||f.dataset.legacyFav||f.dataset.fav,source:f.dataset.source||'archive'})});
    const d=await r.json();if(!r.ok)throw Error(d.error||'request_failed');
-   status.textContent=(detailStates[d.status]||d.status)+' ｜ '+d.requestId;void checkDetailStatus(card);
+   status.textContent=(detailStates[d.status]||d.status)+(d.duplicate?' ｜ 保存済みの依頼を表示':' ｜ 依頼を保存')+(d.workerOnline===false?' ｜ 実行PCの復帰待ち':'');void checkDetailStatus(card);
   }catch(e){status.textContent='受付未確認：'+(e.message==='worker_offline'?'実行PCの接続待ち':String(e.message||e))+'。送信済みとは扱いません。'}finally{b.disabled=false}
  }
  async function syncOffers(){if(offersBusy)return;offersBusy=true;try{const r=await fetch(offerEndpoint,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('read');const d=await r.json();offersMap={};relaysMap={};for(const x of d.offers||[])if(!offersMap[x.canonical_id])offersMap[x.canonical_id]=x;for(const x of d.relays||[])if(!relaysMap[x.canonical_id])relaysMap[x.canonical_id]=x;offersReady=true}catch{offersReady=false}finally{offersBusy=false;paint()}}

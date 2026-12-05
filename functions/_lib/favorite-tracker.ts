@@ -519,9 +519,10 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
   const emailLink=x.latest_email_url?'<a class="mail-link" href="'+esc(x.latest_email_url)+'" target="_blank" rel="noopener noreferrer">最新メール原文 ↗</a>':'<span>メール原文未照合</span>';
   const stages={unverified:'正式PDF送信未確認',sent:'PDF送信済・受領未確認',received:'受領済・一番手未確認',not_first:'二番手以降・グリップなし',first:'一番手確認済・グリップ済み'};
   const gripLinks=[['送信PDFのメール',x.grip_evidence.sent],['受領返信',x.grip_evidence.received],['番手の原文',x.grip_evidence.rank]].map(([label,link])=>link?'<a href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">'+label+' ↗</a>':'').filter(Boolean).join(' ｜ ');
-  const comm='<details class="comm"><summary>価格・在庫・やり取りの要約</summary><dl>'+
+  const quick='<dl class="purchase-quick"><div><dt>指値の目線</dt><dd>'+esc(x.seller_floor_man!==null?x.seller_floor_man+'万円（記録値）':'未確認')+'</dd></div><div><dt>在庫</dt><dd>'+esc(statusLabel)+'</dd></div><div><dt>資料</dt><dd>'+esc(DOC_LABEL[x.doc_status])+'</dd></div><div><dt>競合買付</dt><dd>'+esc(rivalTxt)+'</dd></div></dl>';
+   const comm='<details class="comm"><summary>価格・在庫・やり取りの要約</summary><dl>'+
    '<dt>売出価格</dt><dd>'+esc(x.observed_price_man!=null?x.observed_price_man.toLocaleString('ja-JP')+'万円（掲載元）':priceTxt+'（DB登録・現在額は未確認）')+'</dd><dt>売主の価格回答</dt><dd>'+esc(x.seller_floor_man!==null?x.seller_floor_man+'万円（記録値）':'未確認')+'</dd>'+
-   '<dt>こちらの打診・買付</dt><dd>'+esc(OFF_LABEL[x.offer_status])+offerPriceTxt+'</dd><dt>在庫状況</dt><dd>'+esc(statusLabel+(x.observed_at?' / 掲載確認 '+x.observed_at:''))+'</dd>'+
+   '<dt>こちらの打診・買付</dt><dd>'+esc(OFF_LABEL[x.offer_status])+offerPriceTxt+'</dd><dt>競合買付</dt><dd>'+esc(rivalTxt+(x.rival_offers_note?' ｜ '+x.rival_offers_note:''))+'</dd><dt>資料の進捗</dt><dd>'+esc(DOC_LABEL[x.doc_status])+'</dd><dt>在庫状況</dt><dd>'+esc(statusLabel+(x.observed_at?' / 掲載確認 '+x.observed_at:''))+'</dd>'+
    '<dt>最新メールの記録</dt><dd>'+esc(x.latest_email_result||'未確認')+' '+esc(x.last_mail_at)+'</dd>'+
    '<dt>懸念・交渉メモ（台帳）</dt><dd>'+esc(x.price_negotiation_note||'未確認')+'</dd>'+
    '<dt>やり取り要約（台帳）</dt><dd>'+esc(x.last_mail_summary||'要約未登録')+'</dd></dl></details>';
@@ -531,7 +532,7 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
    '<td class="num" data-label="点数">'+scoreHtml+'</td>'+
    '<td class="property-cell"><div class="ttl">'+(href?'<a target="_blank" rel="noopener noreferrer" href="'+esc(href)+'">'+esc(x.label)+'</a>':esc(x.label))+'</div>'+
      '<div class="spec"><span class="area">'+esc(x.area)+'</span> '+esc(x.station||'駅未確認')+' / '+esc(walkTxt)+' / <b>'+esc(priceTxt)+'</b> / <b>'+esc(yieldTxt)+'</b> / '+esc(builtTxt)+' / '+esc(structTxt)+' / 土地 '+esc(x.land_m2!=null?x.land_m2+'㎡':'未確認')+' / 建物 '+esc(x.building_m2!=null?x.building_m2+'㎡':'未確認')+'</div>'+
-     '<div class="sub spec-audit">'+esc(x.spec_audit)+'</div>'+
+     '<div class="sub spec-audit">'+esc(x.spec_audit)+'</div>'+quick+
      '<div class="links">'+(adHref?'<a target="_blank" rel="noopener noreferrer" href="'+esc(adHref)+'">元広告 ↗</a>':'<span>元広告未取得</span>')+(documentHref?' <a target="_blank" rel="noopener noreferrer" href="'+esc(documentHref)+'">販売図面 ↗</a>':' <span>図面URL未取得</span>')+'</div>'+contactHtml+sourceContact+'<div class="mail-progress">'+emailLink+comm+'</div>'+renderInvestmentScenario(x.observed_price_man??x.price_man,x.built_year,x.structure)+
    '</td>'+
    '<td data-label="在庫"><span class="bd '+(x.inventory_status==='available'?'bd-g':x.inventory_status==='ended'?'bd-r':'bd-y')+'">'+esc(statusLabel)+'</span></td>'+
@@ -559,6 +560,7 @@ export function renderFavoriteTrackerPage(items:TrackerItem[],params:{signal:str
 .bar a{padding:5px 10px;border-radius:6px;border:1px solid #c3d1cd;text-decoration:none;color:#173b37;font-size:13px;background:#f9fbfa}
 .bar a.on{background:#0f5c56;color:#fff;border-color:#0f5c56;font-weight:700}
 .bar .sep{width:1px;height:20px;background:#d5dfdc;margin:0 4px}
+.purchase-quick{display:none}
 .tbl-wrap{overflow-x:auto;background:#fff;border:1px solid #d5dfdc;border-radius:12px}
 table{width:100%;border-collapse:collapse;min-width:1080px}
 th{background:#eef4f2;color:#173b37;font-size:12px;text-align:left;padding:10px 8px;border-bottom:2px solid #cbd7d3;position:sticky;top:0}
@@ -617,6 +619,8 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  tbody td[data-label="資料請求"],tbody td[data-label="他の買付"]{grid-column:3}
  tbody td[data-label]::before{content:attr(data-label);display:block;font-size:13px;font-weight:700;color:#52645e;margin-bottom:2px}
  tbody .action-cell{grid-column:3;align-self:end}
+ .purchase-quick{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:8px 0}.purchase-quick div{background:#f5f8f7;border-radius:6px;padding:5px;min-width:0}.purchase-quick dt{font-size:12px;color:#52645e}.purchase-quick dd{font-size:14px;font-weight:700;margin:1px 0}
+ tbody td[data-label="在庫"],tbody td[data-label="資料請求"],tbody td[data-label="買付・価格確認"],tbody td[data-label="他の買付"]{display:none}
  .ttl{font-size:18px;font-weight:700;line-height:1.4}.spec,.contact,.links{font-size:15px;line-height:1.5}
  .sub,.sig,.bd{font-size:13px;white-space:normal}.sc{font-size:16px}.ebtn{min-height:44px;width:100%;font-size:16px}
  dialog{width:calc(100% - 16px);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}#ef{max-height:calc(100vh - 26px);max-height:calc(100dvh - 26px)}.ed-head{padding:8px 10px}.ed-head h2{font-size:15px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ed-close{font-size:16px}.ed-body{padding:12px}.fg{grid-template-columns:1fr}.fg label{font-size:15px;min-width:0}.fg input,.fg select{font-size:16px;min-height:44px;min-width:0;width:100%}.acts button{min-height:44px;font-size:16px;flex:1}
