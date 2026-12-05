@@ -14,15 +14,15 @@ describe('investment scenario',()=>{
   expect(financingScenario(500,40,null,0,5.45,15,false)?.residual).toBeNull();
   expect(financingScenario(500,40,55,0,0,10,false)?.icr).toBeNull();
  });
- it('opens compact analysis and recalculates eight old-property scenarios',()=>{
+ it('opens compact analysis and recalculates two old-property financing choices',()=>{
   const dom=new JSDOM(renderInvestmentScenario(500,1970,'木造')+'<script>'+investmentScenarioScript+'</script>',{runScripts:'dangerously'});
   const box=dom.window.document.querySelector('details')!;
   expect(box.querySelector('summary')?.textContent).toBe('分析');
   box.open=true; box.dispatchEvent(new dom.window.Event('toggle'));
-  expect(box.querySelectorAll('.investment-output p')).toHaveLength(8);
+  expect(box.querySelectorAll('.investment-output .investment-card')).toHaveLength(2);
   const n=box.querySelector<HTMLInputElement>('[data-inv=noi]')!;
   n.value='55';n.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
-  expect(box.querySelector('.investment-output')?.textContent).toContain('買値比');
+  expect(box.querySelector('.investment-output')?.textContent).toContain('手残り÷買値');
   dom.window.close();
  });
 });
