@@ -9,6 +9,9 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+import urllib.robotparser
+from functools import lru_cache
+import time
 
 SCHEMA = Path(__file__).resolve().parents[1] / "property-favorite-lifecycle-v1.sql"
 PROVIDERS = {
@@ -99,12 +102,32 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+USER_AGENT = "PropertyListingStatusCheck/1.0"
+
+
+@lru_cache(maxsize=12)
+def robots_for(origin):
+    request = urllib.request.Request(origin + "/robots.txt", headers={"User-Agent": USER_AGENT})
+    with urllib.request.build_opener(NoRedirect()).open(request, timeout=8) as res:
+        data = res.read(250_001)
+        if res.status != 200 or len(data) > 250_000:
+            return None
+    rules = urllib.robotparser.RobotFileParser()
+    rules.parse(data.decode("utf-8", errors="replace").splitlines())
+    return rules
+
+
 def fetch(url):
     url = listing_url(url)
     if not url:
         return UNKNOWN
     try:
-        request = urllib.request.Request(url, headers={"User-Agent": "TCC listing status checker/1.0", "Accept": "text/html"})
+        origin = "https://" + urllib.parse.urlsplit(url).netloc
+        rules = robots_for(origin)
+        if rules is None or not rules.can_fetch(USER_AGENT, url):
+            return UNKNOWN
+        time.sleep(max(2, rules.crawl_delay(USER_AGENT) or 0))
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
         with urllib.request.build_opener(NoRedirect()).open(request, timeout=12) as response:
             if response.status != 200 or response.headers.get_content_type() != "text/html":
                 return UNKNOWN
@@ -125,7 +148,7 @@ SELECT f.favorite_key,f.revision,f.source,f.source_id,
       AND i.identity_state IN ('exact_ad','confirmed_target') AND i.source_url<>'' LIMIT 51) v) AS exact_urls
 FROM property_favorites f LEFT JOIN property_favorite_lifecycle c ON c.favorite_key=f.favorite_key
 WHERE f.selected=1
-ORDER BY COALESCE(c.checked_at,''),f.favorite_key LIMIT 250
+ORDER BY COALESCE(c.checked_at,''),f.favorite_key LIMIT 150
 """
 SAVE = """
 INSERT INTO property_favorite_lifecycle(favorite_key,revision,state,checked_at,source_url,evidence,company,person,phone,email,price_man,specs_json)
@@ -138,13 +161,13 @@ phone=CASE WHEN excluded.source_url=property_favorite_lifecycle.source_url THEN 
 email=CASE WHEN excluded.source_url=property_favorite_lifecycle.source_url THEN COALESCE(NULLIF(excluded.email,''),property_favorite_lifecycle.email) ELSE excluded.email END
 WHERE excluded.checked_at>=property_favorite_lifecycle.checked_at
 """
-REMOVE = """UPDATE property_favorites SET selected=0,revision=revision+1,updated_at=CURRENT_TIMESTAMP
-WHERE selected=1 AND EXISTS (SELECT 1 FROM property_favorite_lifecycle c
- WHERE c.favorite_key=property_favorites.favorite_key AND c.revision=property_favorites.revision
-   AND c.checked_at=? AND c.state IN ('ended','sold'))"""
-CANCEL = """UPDATE property_favorite_document_requests SET status='cancelled',updated_at=CURRENT_TIMESTAMP
-WHERE status='history_pending' AND EXISTS (SELECT 1 FROM property_favorites f JOIN property_favorite_lifecycle c ON c.favorite_key=f.favorite_key
- WHERE f.favorite_key=property_favorite_document_requests.favorite_key AND f.selected=0 AND f.revision=c.revision+1 AND c.state IN ('ended','sold'))"""
+ARCHIVE = """INSERT INTO property_listing_archive(canonical_id,source_id,label,source_url,reason,observed_at,evidence_kind,evidence_json,expected_revision)
+ SELECT f.favorite_key,f.source_id,f.label,c.source_url,
+ CASE WHEN c.state='sold' THEN 'sold' ELSE 'listing_ended' END,c.checked_at,'official_page',
+ json_object('status',c.state,'detail',c.evidence,'source_url',c.source_url),f.revision
+ FROM property_favorites f JOIN property_favorite_lifecycle c ON c.favorite_key=f.favorite_key
+ WHERE f.selected=1 AND c.revision=f.revision AND c.checked_at=? AND c.state IN ('ended','sold')
+ AND NOT EXISTS (SELECT 1 FROM property_listing_archive a WHERE a.canonical_id=f.favorite_key)"""
 
 
 def d1_query(sql, params=()):
@@ -193,9 +216,11 @@ def main():
         key, rev = row["favorite_key"], row["revision"]
         state, evidence, company, person, phone, email, *extra = result
         d1_query(SAVE, (key, rev, state, at, url, evidence, company, person, phone, email, extra[0] if extra else None, json.dumps(extra[1] if len(extra) > 1 else {}, ensure_ascii=False), key, rev))
-    removed = d1_query(REMOVE, (at,))["meta"]["changes"]
-    paused = d1_query(CANCEL)["meta"]["changes"]
-    print(f"observed={len(targets)} unknown={sum(v[1][0]=='unknown' for v in observations)} archived={removed} pending_cancelled={paused}")
+    d1_query(ARCHIVE, (at,))
+    readback = d1_query("""SELECT COUNT(*) AS archived FROM property_listing_archive a
+     JOIN property_favorites f ON f.favorite_key=a.canonical_id AND f.selected=0
+     WHERE a.observed_at=? AND f.revision=a.expected_revision+1""", (at,))["results"][0]["archived"]
+    print(f"observed={len(targets)} unknown={sum(v[1][0]=='unknown' for v in observations)} archived_readback={readback}")
 
 
 if __name__ == "__main__":

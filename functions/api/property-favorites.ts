@@ -46,19 +46,17 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
         SELECT 1 FROM property_favorites WHERE favorite_key=? AND selected=0 AND revision=?)`).bind(key,key,expected+1);
   if(b.legacyImport===true)await write.run();
   else if(!selected&&old?.selected===1){
-   const archive=db.prepare(`INSERT INTO property_favorite_lifecycle(favorite_key,revision,state,checked_at,source_url,evidence)
-    SELECT f.favorite_key,f.revision,'ended',strftime('%Y-%m-%dT%H:%M:%fZ','now'),COALESCE(p.source_url,''),'台帳で掲載終了・オーナーがお気に入り解除'
+   const archive=db.prepare(`INSERT INTO property_listing_archive(canonical_id,source_id,label,source_url,reason,observed_at,evidence_kind,evidence_json,expected_revision)
+    SELECT f.favorite_key,f.source_id,f.label,COALESCE(p.source_url,''),'listing_ended',strftime('%Y-%m-%dT%H:%M:%fZ','now'),'owner_tracker','{}',f.revision
     FROM property_favorites f JOIN property_favorite_tracker t ON t.canonical_id=f.favorite_key
     LEFT JOIN properties p ON p.property_id=f.source_id
     WHERE f.favorite_key=? AND f.revision=? AND f.selected=1 AND t.inventory_status='ended'
-    ON CONFLICT(favorite_key) DO UPDATE SET revision=excluded.revision,state='ended',checked_at=excluded.checked_at,
-    evidence=excluded.evidence,source_url=COALESCE(NULLIF(excluded.source_url,''),property_favorite_lifecycle.source_url)
-    WHERE property_favorite_lifecycle.state NOT IN ('ended','sold') OR property_favorite_lifecycle.revision<>excluded.revision`).bind(key,expected);
+     AND NOT EXISTS (SELECT 1 FROM property_listing_archive a WHERE a.canonical_id=f.favorite_key)`).bind(key,expected);
    try{await db.batch([archive,write,followUp]);}
-   catch(e){if(!String(e).includes('no such table: property_favorite_lifecycle'))throw e;await db.batch([write,followUp]);}
+   catch(e){if(!String(e).includes('no such table: property_listing_archive'))throw e;await db.batch([write,followUp]);}
   }else await db.batch([write,followUp]);
   const saved=(await rows(db,withRequest+' WHERE f.favorite_key=?',[key]))[0];
   if(!saved||saved.selected!==selected||Number(saved.revision)!==expected+1)return jsonResponse({error:'revision_conflict',row:saved??null},409);
   return jsonResponse({row:saved});
- }catch{return jsonResponse({error:'favorite_write_failed'},503)}
+ }catch(e){if(String(e).includes('listing_archived'))return jsonResponse({error:'listing_archived'},409);return jsonResponse({error:'favorite_write_failed'},503)}
 };

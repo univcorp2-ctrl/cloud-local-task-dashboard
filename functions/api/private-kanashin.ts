@@ -6,7 +6,7 @@ import { searchParams,liveSearch,liveSearchPage,liveGet,sourceStats,propertyDeta
 import { archiveRows,linkArchiveIdentity,renderUnified,renderPropertyCards,attachVerifiedContacts } from '../_lib/unified-property-render';
 import { listTrackerItems,renderFavoriteTrackerPage } from '../_lib/favorite-tracker';
 interface Env extends AuthEnv { TCC_STATE?: KVNamespace; HIRO_DATA?: D1Database }
-const UI_VERSION='property-login-form-20261203-v3';
+const UI_VERSION='favorite-lifecycle-analysis-v1';
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
  const auth = await authorize(request, env);
  if (!auth.ok) {
@@ -31,10 +31,10 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
    try{
      const sig=params.get('signal')??'';
      const area=params.get('area')??'all';
-     const view=params.get('view')==='closed'?'closed':'active';
+     const view=params.get('view')==='closed'||params.get('endedOnly')==='1'?'closed':'active';
      const hideEnded=params.get('hideEnded')==='1';
      const sort=params.get('sort')??'score';
-     const items=await listTrackerItems(env.HIRO_DATA,{signal:sig,area,hideEnded:view==='active'&&hideEnded,sort,view});
+     const items=await listTrackerItems(env.HIRO_DATA,{signal:sig,area,hideEnded:view==='active'&&hideEnded,sort,view,all:true});
      const trackerHtml=renderFavoriteTrackerPage(items,{signal:sig,area,hideEnded:view==='active'&&hideEnded,sort,view});
      return new Response(trackerHtml,{headers:{
        'X-Property-UI-Version':'favorite-lifecycle-analysis-v1','Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive',

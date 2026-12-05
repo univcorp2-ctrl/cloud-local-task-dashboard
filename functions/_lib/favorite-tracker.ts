@@ -145,9 +145,9 @@ function mapOfferStatus(rawOffer:string,trackerOffer:string):OfferStatus{
  return 'none';
 }
 
-export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:string;hideEnded?:boolean;sort?:string;limit?:number;view?:'active'|'closed'}={}):Promise<TrackerItem[]>{
+export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:string;hideEnded?:boolean;sort?:string;limit?:number;view?:'active'|'closed';endedOnly?:boolean;all?:boolean}={}):Promise<TrackerItem[]>{
  const limit=Math.max(1,Math.min(200,Math.trunc(opts.limit??150)||150));
- const history=opts.view==='closed';
+ const history=opts.view==='closed'||opts.endedOnly===true;
  const scoped=Boolean(opts.view);
  const sql=`
   WITH targets AS (
@@ -165,6 +165,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
     FROM targets GROUP BY canonical_id
   )
   SELECT d.canonical_id, d.source_id, d.source, d.label, d.fav_at,f.selected AS fav_selected,
+         archive.reason AS archive_reason,archive.observed_at AS archive_at,
          lc.state AS lc_state,lc.checked_at AS lc_at,lc.source_url AS lc_url,lc.price_man AS lc_price,lc.specs_json AS lc_specs,
          lc.company AS lc_company,lc.person AS lc_person,lc.phone AS lc_phone,lc.email AS lc_email,
          rr.raw_json AS reins_raw,rr.source_url AS reins_url,
@@ -206,6 +207,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
     (SELECT p2.property_id FROM properties p2 WHERE p2.property_id=d.source_id LIMIT 1),
     (SELECT p3.property_id FROM properties p3 WHERE 'ad:'||p3.source_url=d.canonical_id ORDER BY CASE p3.source WHEN 'notion' THEN 0 ELSE 1 END, p3.last_seen DESC LIMIT 1)
   )
+  LEFT JOIN property_listing_archive archive ON archive.canonical_id=d.canonical_id
   LEFT JOIN property_favorite_lifecycle lc ON lc.favorite_key=d.canonical_id AND (lc.revision=f.revision OR (f.selected=0 AND lc.revision+1=f.revision))
   LEFT JOIN properties rr ON rr.property_id=(
    SELECT pi.property_id FROM v_property_identity vi JOIN properties pi ON pi.property_id=vi.property_id
@@ -225,26 +227,35 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
       AND vi.retired_alias=0 AND vi.identity_state IN ('exact_ad','confirmed_target')
     ))
    ORDER BY julianday(COALESCE(NULLIF(me.event_at,''),NULLIF(me.sent_at,''))) DESC,me.rowid DESC LIMIT 1)
-  WHERE ${history?"(lc.state IN ('ended','sold') OR (f.selected=1 AND t.inventory_status='ended')) AND (f.selected=0 OR f.selected=1)": "(lc.state IS NULL OR lc.state NOT IN ('ended','sold')) AND " +(scoped?"(t.inventory_status IS NULL OR t.inventory_status<>'ended') AND ":"")+ "(f.selected IS NULL OR f.selected=1 OR o.status IN ('sent','negotiating','accepted','owner_requested') OR t.offer_status IN ('sent','negotiating','accepted','owner_requested'))"}
-  ORDER BY ${history?"lc.checked_at DESC":"d.fav_at DESC"},d.canonical_id
-  LIMIT ?
+  WHERE ${history?"(archive.canonical_id IS NOT NULL OR lc.state IN ('ended','sold') OR t.inventory_status='ended') AND f.selected IN (0,1)": "(lc.state IS NULL OR lc.state NOT IN ('ended','sold')) AND " +(scoped?"archive.canonical_id IS NULL AND (t.inventory_status IS NULL OR t.inventory_status<>'ended') AND ":"")+ "(f.selected IS NULL OR f.selected=1 OR o.status IN ('sent','negotiating','accepted','owner_requested') OR t.offer_status IN ('sent','negotiating','accepted','owner_requested'))"}
+  ORDER BY ${history?"COALESCE(archive.observed_at,lc.checked_at,d.fav_at) DESC":"d.fav_at DESC"},d.canonical_id
+  LIMIT ? OFFSET ?
  `;
- let res:D1Result<Doc>;
- try { res=await db.prepare(sql).bind(limit).all<Doc>(); }
- catch(e){
-  if(!String(e).includes('no such table: property_favorite_lifecycle'))throw e;
-  if(history)return [];
-  // Keep the old view readable during a rolling database migration.
-  const legacy=sql.replace('lc.state AS lc_state,lc.checked_at AS lc_at,lc.source_url AS lc_url,lc.price_man AS lc_price,lc.specs_json AS lc_specs,','')
-   .replace('lc.company AS lc_company,lc.person AS lc_person,lc.phone AS lc_phone,lc.email AS lc_email,','')
-   .replace(/  LEFT JOIN property_favorite_lifecycle lc[^\n]*\n/,'')
-   .replace(' OR me.source_url=lc.source_url','')
-   .replace("(lc.state IS NULL OR lc.state NOT IN ('ended','sold')) AND ",'');
-  res=await db.prepare(legacy).bind(limit).all<Doc>();
+ const queryPage=async(offset:number)=>{
+  try{return await db.prepare(sql).bind(limit,offset).all<Doc>();}
+  catch(e){
+   if(!String(e).includes('no such table: property_favorite_lifecycle'))throw e;
+   const legacy=sql.replace('lc.state AS lc_state,lc.checked_at AS lc_at,lc.source_url AS lc_url,lc.price_man AS lc_price,lc.specs_json AS lc_specs,','')
+    .replace('lc.company AS lc_company,lc.person AS lc_person,lc.phone AS lc_phone,lc.email AS lc_email,','')
+    .replace(/  LEFT JOIN property_favorite_lifecycle lc[^\n]*\n/,'')
+    .replace(' OR me.source_url=lc.source_url','')
+    .replace(" OR lc.state IN ('ended','sold')",'')
+    .replace("OR f.favorite_key IN (SELECT favorite_key FROM property_favorite_lifecycle WHERE state IN ('sold','ended'))",'')
+    .replace("COALESCE(archive.observed_at,lc.checked_at,d.fav_at)",'COALESCE(archive.observed_at,d.fav_at)')
+    .replace("(lc.state IS NULL OR lc.state NOT IN ('ended','sold')) AND ",'');
+   return db.prepare(legacy).bind(limit,offset).all<Doc>();
+  }
+ };
+ const joined:Doc[]=[];
+ for(let offset=0;;offset+=limit){
+  const res=await queryPage(offset);
+  if(!res.success)throw Error('tracker_query_failed');
+  const page=res.results??[];
+  joined.push(...page);
+  if(!opts.all||page.length<limit)break;
+  if(offset>=10000)throw Error('tracker_limit_exceeded');
  }
- if(!res.success)throw Error('tracker_query_failed');
-
- let items:TrackerItem[]=(res.results??[]).map(r=>{
+ let items:TrackerItem[]=joined.map(r=>{
   const raw=parseJson(r.p_raw),notion=parseJson(raw.notion),mz=parseJson(r.motozuke_json);
   const address=str(r.p_address);
   const label=str(r.p_name)||str(r.label)||str(r.canonical_id);
@@ -253,7 +264,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
   const saleConfirm=str(notion['販売確認']);
   const endedByMaster=['inactive','sold','ended','closed','deleted'].includes(pStatus)||['掲載終了','販売終了','成約済','売却済'].includes(saleConfirm);
 
-  const closure=['ended','sold'].includes(str(r.lc_state))?str(r.lc_state):str(r.t_inv)==='ended'?'ended':'';
+  const closure=r.archive_reason==='sold'?'sold':r.archive_reason==='listing_ended'?'ended':['ended','sold'].includes(str(r.lc_state))?str(r.lc_state):str(r.t_inv)==='ended'?'ended':'';
   const inventory_status:InventoryStatus=closure?'ended':VALID_INV.has(str(r.t_inv))?(str(r.t_inv) as InventoryStatus):(endedByMaster?'ended':pStatus==='active'?'available':'unknown');
   const doc_status=mapDocStatus(str(r.doc_req_status),str(r.t_doc));
   const offer_status=mapOfferStatus(str(r.offer_tbl_status),str(r.t_offer));
@@ -296,7 +307,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
    canonical_id:str(r.canonical_id),
    favorite_revision:num(r.fav_revision),favorite_source_id:str(r.fav_source_id),favorite_source:str(r.fav_source),
    contact_role,contact_person,drawing_url,closure,archived:r.fav_selected===0&&!!closure,
-   observed_at:str(r.lc_at),observed_price_man:num(r.lc_price),contact_url:verifiedReins?safeHref(str(r.reins_url)):observedCompany?safeHref(str(r.lc_url)):'',
+   observed_at:str(r.archive_at)||str(r.lc_at),observed_price_man:num(r.lc_price),contact_url:verifiedReins?safeHref(str(r.reins_url)):observedCompany?safeHref(str(r.lc_url)):'',
    latest_email_url:directRef({thread_ref:r.mail_ref}),latest_email_result:str(r.mail_result),
    source_id:str(r.source_id),
    source:str(r.source)||'property',
@@ -339,7 +350,7 @@ export async function listTrackerItems(db:D1Database,opts:{signal?:string;area?:
   };
  });
 
- if(scoped)items=items.filter(x=>history?!!x.closure:!x.closure);
+ if(scoped||history)items=items.filter(x=>history?!!x.closure:!x.closure);
  if(opts.signal&&VALID_SIGNALS.has(opts.signal))items=items.filter(x=>x.signal===opts.signal);
  if(opts.area&&opts.area!=='all')items=items.filter(x=>x.area===opts.area);
  if(opts.hideEnded)items=items.filter(x=>x.inventory_status!=='ended'&&x.grip_status!=='closed');

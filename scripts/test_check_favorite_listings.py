@@ -1,6 +1,6 @@
 import sqlite3
 import unittest
-from check_favorite_listings import SCHEMA, CANCEL, REMOVE, SAVE, check_record, classify, listing_url
+from check_favorite_listings import SCHEMA, ARCHIVE, SAVE, check_record, classify, listing_url
 
 URL = "https://suumo.jp/chukoikkodate/tokyo/sc_x/nc_123/"
 ALT = "https://www.stepon.co.jp/pro/detail_123/"
@@ -37,19 +37,19 @@ class ListingTests(unittest.TestCase):
     def test_archiving_retains_previous_sends_and_rejects_stale_revision(self):
         db = sqlite3.connect(":memory:")
         db.executescript(SCHEMA.read_text() + """
-        CREATE TABLE property_favorites (favorite_key TEXT PRIMARY KEY, selected INTEGER, revision INTEGER, updated_at TEXT);
+        CREATE TABLE property_favorites (favorite_key TEXT PRIMARY KEY, selected INTEGER, revision INTEGER, updated_at TEXT, source_id TEXT, label TEXT);
         CREATE TABLE property_favorite_document_requests (favorite_key TEXT PRIMARY KEY,status TEXT,updated_at TEXT);
-        INSERT INTO property_favorites VALUES ('fixture',1,3,''),('other',1,1,''),('race',1,2,'');
+        CREATE TABLE property_favorite_tracker (canonical_id TEXT PRIMARY KEY,source_id TEXT,label TEXT,signal TEXT,grip_status TEXT,inventory_status TEXT,updated_by TEXT,updated_at TEXT);
+        INSERT INTO property_favorites VALUES ('fixture',1,3,'','id1','name1'),('other',1,1,'','id2','name2'),('race',1,2,'','id3','name3');
         INSERT INTO property_favorite_document_requests VALUES ('fixture','sent',''),('other','history_pending','');
-        """)
+        """ + SCHEMA.with_name("property-listing-archive-v1.sql").read_text())
         def save(k, rev):
             db.execute(SAVE, (k, rev, "ended", "stamp", URL, "fixture", "", "", "", "", None, "{}", k, rev))
         save("fixture", 3)
         save("other", 1)
         save("race", 1)
-        self.assertEqual(db.execute(REMOVE, ("stamp",)).rowcount, 2)
-        self.assertEqual(db.execute(REMOVE, ("stamp",)).rowcount, 0)
-        db.execute(CANCEL)
+        self.assertEqual(db.execute(ARCHIVE, ("stamp",)).rowcount, 2)
+        self.assertEqual(db.execute(ARCHIVE, ("stamp",)).rowcount, 0)
         self.assertEqual(db.execute("SELECT revision,selected FROM property_favorites WHERE favorite_key='fixture'").fetchone(), (4, 0))
         self.assertEqual(db.execute("SELECT status FROM property_favorite_document_requests ORDER BY favorite_key").fetchall(), [("sent",), ("cancelled",)])
         self.assertEqual(db.execute("SELECT count(*) FROM property_favorite_lifecycle").fetchone(), (2,))

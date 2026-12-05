@@ -56,7 +56,7 @@ export function liveSql(f:Search){
  const args:unknown[]=[];
  if(f.mode==='ranked'){
   const rankScore="COALESCE("+safeScore('r.total_score')+","+rankPrelim('r','total_score')+")";
-  let w="list='reco' AND NOT EXISTS (SELECT 1 FROM property_exclusions x WHERE x.excluded=1 AND x.exclusion_key=ranked_input.canonical_id)"+scoreWhere(f,'effective_score');
+  let w="list='reco' AND NOT EXISTS (SELECT 1 FROM property_exclusions x WHERE x.excluded=1 AND x.exclusion_key=ranked_input.canonical_id) AND NOT EXISTS (SELECT 1 FROM property_listing_archive a WHERE a.canonical_id=ranked_input.canonical_id)"+scoreWhere(f,'effective_score');
   if(f.area==='unknown')w+=" AND (address IS NULL OR trim(address)='')";
   else if(f.area==='other-kanto'){w+=' AND ('+OTHER_KANTO.map(()=> 'address LIKE ?').join(' OR ')+')';args.push(...OTHER_KANTO.map(x=>x+'%'))}
   else if(f.area!=='all'){w+=' AND address LIKE ?';args.push(f.area+'%')}
@@ -101,6 +101,7 @@ export function liveSql(f:Search){
  const priority=(alias:string)=>"CASE WHEN "+alias+".source='notion' THEN 0 ELSE 1 END";
  const better="("+priority('peer')+"<"+priority('properties')+" OR ("+priority('peer')+"="+priority('properties')+" AND (COALESCE(peer.last_seen,'')>COALESCE(properties.last_seen,'') OR (COALESCE(peer.last_seen,'')=COALESCE(properties.last_seen,'') AND peer.property_id<properties.property_id))))";
  const exclusion=" AND "+retired('properties')+" AND NOT EXISTS (SELECT 1 FROM property_listing_groups g WHERE g.url=properties.source_url AND g.conflict=0 AND NOT EXISTS(SELECT 1 FROM property_notion_retired_pages t WHERE t.target_id=properties.property_id) AND EXISTS (SELECT 1 FROM properties peer WHERE peer.source_url=g.url AND "+w+" AND "+retired('peer')+" AND NOT EXISTS(SELECT 1 FROM property_notion_retired_pages t WHERE t.target_id=peer.property_id) AND "+better+"))";
+ w+=" AND properties.property_id NOT IN (SELECT i.property_id FROM v_property_identity i JOIN property_listing_archive a ON i.canonical_id=a.canonical_id WHERE i.property_id IS NOT NULL)";
  const hardExclude=f.rebuild||f.mode==='review'||f.mode==='discovery'?" AND NOT EXISTS (SELECT 1 FROM property_exclusions x WHERE x.excluded=1 AND (x.source_id=properties.property_id OR x.exclusion_key=(SELECT i.canonical_id FROM v_property_identity i WHERE i.property_id=properties.property_id)))":"";
  const base=" FROM "+from+" WHERE "+w+exclusion+hardExclude+scoreWhere(f,effectiveScore);
  const count=f.mode==='discovery'
