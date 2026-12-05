@@ -451,12 +451,18 @@ tr.row-green{background:#f0fdf4}tr.row-yellow{background:#fffbeb}tr.row-red{back
 .sub{font-size:11px;color:#52645e;margin-top:3px}
 .ebtn{padding:5px 10px;border-radius:6px;border:1px solid #0f5c56;background:#fff;color:#0f5c56;font-weight:700;cursor:pointer}
 .ebtn:hover{background:#0f5c56;color:#fff}.elink{font-size:12px;color:#0f5c56;margin-left:4px}
-dialog{border:1px solid #b6c6c1;border-radius:12px;padding:18px;max-width:540px;width:94vw;box-shadow:0 14px 40px rgba(0,0,0,.2)}
-dialog h2{margin:0 0 10px;font-size:17px}.fg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+dialog{border:1px solid #b6c6c1;border-radius:12px;padding:0;max-width:540px;width:94vw;max-height:90vh;max-height:90dvh;overflow:hidden;box-shadow:0 14px 40px rgba(0,0,0,.2)}
+dialog::backdrop{background:rgba(0,0,0,.25)}
+#ef{display:flex;flex-direction:column;max-height:calc(90vh - 2px);max-height:calc(90dvh - 2px);min-height:0}
+.ed-head{flex:none;display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid #d5dfdc;background:#fff}
+.ed-head h2{flex:1;min-width:0;overflow-wrap:anywhere;margin:0}
+.ed-close{flex:none;min-height:44px;padding:8px 12px;border:1px solid #b6c6c1;border-radius:8px;background:#fff;color:#0f5c56;font:inherit;font-weight:700;cursor:pointer}
+.ed-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:14px}
+dialog h2{margin:0;font-size:17px}.fg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .fg label{display:flex;flex-direction:column;font-size:12px;font-weight:700;gap:4px}.fg .full{grid-column:1/-1}
 .fg input,.fg select{padding:7px 8px;border:1px solid #b6c6c1;border-radius:6px;font:inherit}
-.acts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
-.acts button{padding:8px 14px;border-radius:8px;border:1px solid #b6c6c1;font-weight:700;cursor:pointer}
+.acts{flex:none;display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid #d5dfdc;background:#fff}
+.acts button{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid #b6c6c1;font-weight:700;cursor:pointer}
 .acts .save{background:#0f5c56;color:#fff;border-color:#0f5c56}
 .bulk{position:sticky;top:0;z-index:5;background:#fff;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px;border:1px solid #d5dfdc;border-radius:10px}
 .bulk button{min-height:44px;font-size:15px;font-weight:700;border:1px solid #0f5c56;border-radius:8px;background:#fff;color:#0f5c56;padding:8px}
@@ -487,7 +493,7 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  tbody .action-cell{grid-column:3;align-self:end}
  .ttl{font-size:18px;font-weight:700;line-height:1.4}.spec,.contact,.links{font-size:15px;line-height:1.5}
  .sub,.sig,.bd{font-size:13px;white-space:normal}.sc{font-size:16px}.ebtn{min-height:44px;width:100%;font-size:16px}
- dialog{max-height:90dvh;overflow:auto;padding:12px}.fg{grid-template-columns:1fr}.fg label{font-size:15px}.fg input,.fg select{font-size:16px;min-height:44px}.acts button{min-height:44px;font-size:16px}
+ dialog{width:calc(100% - 16px);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}#ef{max-height:calc(100vh - 26px);max-height:calc(100dvh - 26px)}.ed-head{padding:8px 10px}.ed-head h2{font-size:15px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.ed-close{font-size:16px}.ed-body{padding:12px}.fg{grid-template-columns:1fr}.fg label{font-size:15px;min-width:0}.fg input,.fg select{font-size:16px;min-height:44px;min-width:0;width:100%}.acts button{min-height:44px;font-size:16px;flex:1}
 }
 </style></head><body><main class="wrap">
 <header class="top">
@@ -530,10 +536,10 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  <th class="select-cell"><input id="select-all" type="checkbox" aria-label="全件選択"></th><th>信号 / グリップ</th><th>点数</th><th class="property-head">物件・価格・利回り・進捗・連絡先</th>
  <th>在庫</th><th>資料請求 / 自動メール</th><th>買付・指値・減額ライン</th><th>ライバル買付</th><th>タイムリミット</th><th>操作</th>
 </tr></thead><tbody>${rowsHtml||'<tr><td colspan="10">該当するお気に入り・買付対象物件がありません。</td></tr>'}</tbody></table></div>
-<dialog id="ed"><form id="ef" method="dialog">
- <h2 id="et">進捗を更新</h2>
+<dialog id="ed" aria-labelledby="et"><form id="ef" method="dialog">
+ <header class="ed-head"><button type="button" id="ed-back" class="ed-close" autofocus>&larr; &#25147;&#12427;</button><h2 id="et">進捗を更新</h2></header>
  <input type="hidden" name="canonical_id">
- <div class="fg">
+ <div class="ed-body"><div class="fg">
   <label>信号色<select name="signal"><option value="auto">自動判定</option><option value="green">🟢 グリーン（順調/グリップ）</option><option value="yellow">🟡 イエロー（要確認/交渉中）</option><option value="red">🔴 レッド（緊急/終了）</option></select></label>
   <label>グリップ状態<select name="grip_status"><option value="gripped">グリップ中</option><option value="checking">確認中</option><option value="ungripped">未グリップ</option><option value="closed">終了</option><option value="unverified">未確認</option></select></label>
   <label>在庫状況<select name="inventory_status"><option value="available">在庫あり</option><option value="negotiating">商談中</option><option value="under_offer">申込あり</option><option value="ended">終了/成約済</option><option value="unknown">未確認</option></select></label>
@@ -546,7 +552,7 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
   <label>期限メモ<input type="text" name="deadline_note" placeholder="例: 2番手締切"></label>
   <label class="full">指値・交渉メモ<input type="text" name="price_negotiation_note" placeholder="例: 700万まで減額可と回答あり"></label>
   <label class="full">ライバル状況メモ<input type="text" name="rival_offers_note" placeholder="例: 1番手あり・融資特約つき"></label>
- </div>
+ </div></div>
  <div class="acts"><button type="button" id="ec">キャンセル</button><button type="submit" class="save">保存</button></div>
 </form></dialog>
 <script>(function(){
@@ -555,21 +561,26 @@ th{z-index:3}.links,.contact{margin-top:7px;overflow-wrap:anywhere}.links a,.con
  all.addEventListener('change',()=>{picks.filter(x=>!x.disabled).forEach(x=>x.checked=all.checked);refresh();});picks.forEach(x=>x.addEventListener('change',refresh));refresh();
  remove.addEventListener('click',async()=>{const selected=picks.filter(x=>!x.disabled&&x.checked);if(!selected.length)return;remove.disabled=true;all.disabled=true;let ok=0,fail=0;for(const x of selected){x.disabled=true;try{const r=await fetch('/api/property-favorites',{method:'POST',headers:{'Content-Type':'application/json'},body:x.dataset.favorite});if(!r.ok)throw Error('save');ok++;x.checked=false;const tr=x.closest('tr');tr.style.opacity='.5';}catch{fail++;x.disabled=false;}}result.textContent=ok+'件解除・'+fail+'件失敗。進行中の買付は一覧に残ります。履歴は保持されます。';if(!fail)location.reload();else{all.disabled=false;refresh();}});
  const dlg=document.getElementById('ed'),frm=document.getElementById('ef'),ttl=document.getElementById('et');
- document.getElementById('ec').addEventListener('click',()=>dlg.close());
+ const back=document.getElementById('ed-back'),cancel=document.getElementById('ec'),save=frm.querySelector('.save'),scrollBody=frm.querySelector('.ed-body');
+ let initial='',saving=false,opener=null;
+ const snapshot=()=>JSON.stringify(Array.from(new FormData(frm).entries()));
+ const closeEditor=()=>{if(saving)return;if(snapshot()!==initial&&!window.confirm('♁0⁄5⌸4ሹ8≹3☵6ቃ4ぷ2⚂0ሷ5ሹ0└7ቂ6ቁ4ሷ7ሶ3攱1'))return;dlg.close();if(opener)opener.focus({preventScroll:true});};
+ back.addEventListener('click',closeEditor);cancel.addEventListener('click',closeEditor);
+ dlg.addEventListener('cancel',e=>{e.preventDefault();closeEditor();});
  document.querySelectorAll('.ebtn').forEach(btn=>{
   btn.addEventListener('click',()=>{
    const d=JSON.parse(btn.getAttribute('data-item')||'{}');
    ttl.textContent='進捗更新：'+(d.label||'');
    for(const [k,v] of Object.entries(d)){const el=frm.elements.namedItem(k);if(el)el.value=v==null?'':String(v);}
-   dlg.showModal();
+   initial=snapshot();opener=btn;dlg.showModal();scrollBody.scrollTop=0;back.focus({preventScroll:true});
   });
  });
  frm.addEventListener('submit',async e=>{
-  e.preventDefault();
+  e.preventDefault();if(saving)return;saving=true;back.disabled=cancel.disabled=save.disabled=true;
   const fd=new FormData(frm),body={};
   for(const [k,v] of fd.entries())body[k]=v;
   try{const r=await fetch('/api/favorite-tracker',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  if(r.ok){dlg.close();location.reload();}else{alert('保存に失敗しました ('+r.status+')');}}catch{alert('通信に失敗しました。入力内容を保持しています。');}
+  if(r.ok){dlg.close();location.reload();}else{alert('保存に失敗しました ('+r.status+')');}}catch{alert('通信に失敗しました。入力内容を保持しています。');}finally{saving=false;back.disabled=cancel.disabled=save.disabled=false;}
  });
 })();</script>
 </main></body></html>`;

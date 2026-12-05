@@ -97,6 +97,29 @@ describe('favorite progress tracker page, API, and MCP tools',()=>{
 
  });
 
+ it('keeps return and save controls outside the scrollable fields and closes without a write',async()=>{
+  const items=await listTrackerItems(mockTrackerDb(),{sort:'score'});
+  const dom=new JSDOM(renderFavoriteTrackerPage(items,{signal:'',area:'all',hideEnded:false,sort:'score'}),{runScripts:'dangerously',beforeParse(win){
+   Object.defineProperty(win.HTMLDialogElement.prototype,'showModal',{value:function(){this.setAttribute('open','');}});
+   Object.defineProperty(win.HTMLDialogElement.prototype,'close',{value:function(){this.removeAttribute('open');}});
+  }});
+  const d=dom.window.document,dialog=d.querySelector<HTMLDialogElement>('#ed')!;
+  const trigger=d.querySelector<HTMLButtonElement>('.ebtn')!,back=d.querySelector<HTMLButtonElement>('#ed-back')!,cancel=d.querySelector<HTMLButtonElement>('#ec')!;
+  const body=d.querySelector<HTMLElement>('.ed-body')!,field=d.querySelector<HTMLInputElement>('[name="offer_price_man"]')!;
+  expect(back.closest('.ed-body')).toBeNull();
+  expect(d.querySelector('.save')?.closest('.ed-body')).toBeNull();
+  expect(back.type).toBe('button');
+  trigger.click();expect(dialog.open).toBe(true);
+  body.scrollTop=300;back.click();expect(dialog.open).toBe(false);
+  trigger.click();expect(body.scrollTop).toBe(0);
+  const before=field.value;field.value='999';
+  dom.window.confirm=()=>false;back.click();expect(dialog.open).toBe(true);expect(field.value).toBe('999');
+  dom.window.confirm=()=>true;cancel.click();expect(dialog.open).toBe(false);
+  trigger.click();expect(field.value).toBe(before);
+  dialog.dispatchEvent(new dom.window.Event('cancel',{cancelable:true}));expect(dialog.open).toBe(false);
+  dom.window.close();
+ });
+
  it('supports owner API and kanashin-mcp property_tracker_list / property_tracker_update',async()=>{
   const db=mockTrackerDb();
   const ownerToken='fixture-owner-key-at-least-24-characters';
