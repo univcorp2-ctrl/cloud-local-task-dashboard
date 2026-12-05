@@ -1,5 +1,6 @@
+// @vitest-environment node
 import {describe,expect,it,vi} from 'vitest';
-import {DatabaseSync} from 'node:sqlite';
+const {DatabaseSync}=process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
 import {readFileSync} from 'node:fs';
 import {onRequestPost} from '../../api/property-detail-check';
 
