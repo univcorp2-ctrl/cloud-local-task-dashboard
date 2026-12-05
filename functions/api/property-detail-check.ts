@@ -22,13 +22,14 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
    if(!row||row.canonical_id!==key||row.retired_alias===1)return jsonResponse({error:'identity_changed_reload'},409);
   }
   const health=await env.HIRO_DATA.prepare("SELECT updated_at FROM property_detail_worker_health WHERE id=1 AND updated_at>=datetime('now',CASE WHEN state='running' THEN '-6 minutes' ELSE '-3 minutes' END)").all();
-  if(!health.success||!health.results?.length)return jsonResponse({error:'worker_offline'},503);
+  // Worker availability is a display state; keep read-only requests durable across PC outages.
+  const workerOnline=!!(health.success&&health.results?.length);
   const requestId=crypto.randomUUID();
   const write=await env.HIRO_DATA.prepare("INSERT OR IGNORE INTO property_detail_requests(request_id,canonical_id,source_id,source) VALUES(?,?,?,?)").bind(requestId,key,id,source).all();
   if(!write.success)return jsonResponse({error:'queue_write_failed'},503);
-  const saved=await env.HIRO_DATA.prepare("SELECT request_id,status FROM property_detail_requests WHERE canonical_id=? AND status IN ('queued','running','awaiting_reply') ORDER BY created_at DESC,rowid DESC LIMIT 1").bind(key).all<{request_id:string;status:string}>();
+  const saved=await env.HIRO_DATA.prepare("SELECT request_id,status FROM property_detail_requests WHERE canonical_id=? AND status IN ('queued','running','awaiting_reply','hold') ORDER BY created_at DESC,rowid DESC LIMIT 1").bind(key).all<{request_id:string;status:string}>();
   if(!saved.success||!saved.results?.[0])return jsonResponse({error:'queue_readback_failed'},503);
-  return jsonResponse({requestId:saved.results[0].request_id,status:saved.results[0].status,duplicate:saved.results[0].request_id!==requestId},202);
+  return jsonResponse({requestId:saved.results[0].request_id,status:saved.results[0].status,duplicate:saved.results[0].request_id!==requestId,workerOnline},202);
  }catch{return jsonResponse({error:'queue_unavailable'},503)}
 };
 
