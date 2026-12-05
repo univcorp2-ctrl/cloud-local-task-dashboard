@@ -1,6 +1,9 @@
 import sqlite3
 import unittest
-from check_favorite_listings import SCHEMA, ARCHIVE, SAVE, check_record, classify, listing_url
+import urllib.error
+from unittest.mock import Mock, patch
+from check_favorite_listings import (SCHEMA, ARCHIVE, SAVE, COOLDOWN, PAUSE_SAVE, Crawl,
+                                     check_record, classify, listing_url, retry_after)
 
 URL = "https://suumo.jp/chukoikkodate/tokyo/sc_x/nc_123/"
 ALT = "https://www.stepon.co.jp/pro/detail_123/"
@@ -33,6 +36,39 @@ class ListingTests(unittest.TestCase):
         self.assertEqual(check_record(row, lambda url: ENDED if url == URL else ACTIVE)[1][0], "active")
         self.assertEqual(check_record(row, lambda url: ENDED if url == URL else UNKNOWN)[1][0], "unknown")
         self.assertEqual(check_record(row, lambda _: ENDED)[1][0], "ended")
+
+    def test_retry_after_http_date_and_invalid(self):
+        self.assertEqual(retry_after("Thu, 01 Jan 1970 00:16:40 GMT", 980), 20)
+        self.assertEqual(retry_after("7200", 10), 7200)
+        self.assertEqual(retry_after(None, 0), 0)
+
+    @patch("check_favorite_listings.robots_for")
+    @patch("check_favorite_listings.urllib.request.build_opener")
+    def test_throttle_is_persisted_and_never_retried_same_run(self, client, robots):
+        robots.return_value = Mock(can_fetch=Mock(return_value=True),
+                                   crawl_delay=Mock(return_value=None),
+                                   request_rate=Mock(return_value=None))
+        client.return_value.open.side_effect = urllib.error.HTTPError(
+            URL, 429, "rate limited", {"Retry-After": "7200"}, None)
+        db = sqlite3.connect(":memory:")
+        db.execute(COOLDOWN)
+        tracker = Crawl(save=lambda *vals: db.execute(PAUSE_SAVE, vals),
+                        clock=lambda: 420, sleep=lambda _: None)
+        self.assertEqual(tracker(URL)[0], "unknown")
+        self.assertEqual(tracker(URL.replace("123", "124"))[0], "unknown")
+        self.assertEqual(client.return_value.open.call_count, 1)
+        host, until = db.execute("SELECT host,resume_at FROM property_listing_host_pause").fetchone()
+        self.assertGreaterEqual(until, 7620)
+        reloaded = Crawl([{"host": host, "resume_at": until}], clock=lambda: 4000)
+        self.assertEqual(reloaded(URL)[0], "unknown")
+        self.assertEqual(client.return_value.open.call_count, 1)
+
+    @patch("check_favorite_listings.robots_for")
+    @patch("check_favorite_listings.urllib.request.build_opener")
+    def test_robots_disallow_does_not_request_listing(self, client, robots):
+        robots.return_value.can_fetch.return_value = False
+        self.assertEqual(Crawl()(URL)[0], "unknown")
+        client.assert_not_called()
 
     def test_archiving_retains_previous_sends_and_rejects_stale_revision(self):
         db = sqlite3.connect(":memory:")
