@@ -1,6 +1,6 @@
 """Read public listing pages for selected favorites; never contact brokers or fetch private URLs."""
-import concurrent.futures
 import datetime as dt
+from email.utils import parsedate_to_datetime
 import html
 import json
 import os
@@ -117,26 +117,97 @@ def robots_for(origin):
     return rules
 
 
-def fetch(url):
-    url = listing_url(url)
-    if not url:
-        return UNKNOWN
+COOLDOWN = """CREATE TABLE IF NOT EXISTS property_listing_host_pause (
+ host TEXT PRIMARY KEY, resume_at INTEGER NOT NULL, reason TEXT NOT NULL
+)"""
+PAUSE_SAVE = """INSERT INTO property_listing_host_pause VALUES (?,?,?)
+ ON CONFLICT(host) DO UPDATE SET resume_at=excluded.resume_at,reason=excluded.reason
+ WHERE excluded.resume_at >= property_listing_host_pause.resume_at"""
+
+
+def retry_after(value, now):
     try:
-        origin = "https://" + urllib.parse.urlsplit(url).netloc
-        rules = robots_for(origin)
-        if rules is None or not rules.can_fetch(USER_AGENT, url):
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        try:
+            return max(0, int(parsedate_to_datetime(value).timestamp() - now))
+        except (TypeError, ValueError, OverflowError, AttributeError):
+            return 0
+
+
+class Crawl:
+    """Single request at a time; never bypass denial; pause is shared across runs."""
+    def __init__(self, pauses=(), save=lambda *args: None, *, clock=time.time,
+                 monotonic=time.monotonic, sleep=time.sleep):
+        self.paused = {x["host"]: x["resume_at"] for x in pauses}
+        self.save, self.clock, self.sleep = save, clock, sleep
+        self.monotonic = monotonic
+        self.stop = monotonic() + 600
+        self.requests = {}
+        self.cache = {}
+        self.next_allowed = {}
+
+    def pause(self, host, seconds, reason):
+        until = max(self.paused.get(host, 0), int(self.clock()) + seconds + 1)
+        self.paused[host] = until
+        self.save(host, until, reason)
+
+    def __call__(self, value):
+        url = listing_url(value)
+        if not url:
             return UNKNOWN
-        time.sleep(max(2, rules.crawl_delay(USER_AGENT) or 0))
-        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=12) as response:
-            if response.status != 200 or response.headers.get_content_type() != "text/html":
+        host = urllib.parse.urlsplit(url).netloc
+        if url in self.cache:
+            return self.cache[url]
+        if self.clock() < self.paused.get(host, 0) or self.requests.get(host, 0) >= 30:
+            return UNKNOWN
+        if self.monotonic() + 22 >= self.stop:
+            return UNKNOWN
+        try:
+            rules = robots_for("https://" + host)
+            if rules is None or not rules.can_fetch(USER_AGENT, url):
+                self.cache[url] = UNKNOWN
                 return UNKNOWN
-            body = response.read(2_000_001)
-            if len(body) > 2_000_000:
+            delay = max(3, rules.crawl_delay(USER_AGENT) or 0)
+            rate = rules.request_rate(USER_AGENT)
+            if rate and rate.requests > 0:
+                delay = max(delay, rate.seconds / rate.requests)
+            wait = max(0, self.next_allowed.get(host, self.monotonic() + delay) - self.monotonic())
+            if self.monotonic() + wait + 12 >= self.stop:
                 return UNKNOWN
-            return classify(body.decode(response.headers.get_content_charset() or "utf-8", errors="replace"), url)
-    except (OSError, ValueError, LookupError):
-        return UNKNOWN
+            self.sleep(wait)
+            self.requests[host] = self.requests.get(host, 0) + 1
+            request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
+            with urllib.request.build_opener(NoRedirect()).open(request, timeout=12) as response:
+                if response.status != 200 or response.headers.get_content_type() != "text/html":
+                    return UNKNOWN
+                body = response.read(2_000_001)
+                if len(body) > 2_000_000:
+                    return UNKNOWN
+                raw = body.decode(response.headers.get_content_charset() or "utf-8", errors="replace")
+                headings = re.findall(r"<(?:title|h[1-3])\b[^>]*>(.*?)</(?:title|h[1-3])\s*>", raw, re.I | re.S)
+                if BLOCK.search(" ".join(clean(x) for x in headings)):
+                    self.pause(host, 86400, "challenge")
+                    return UNKNOWN
+                result = classify(raw, url)
+                self.cache[url] = result
+                return result
+        except urllib.error.HTTPError as error:
+            if error.code in (401, 403, 429, 503):
+                base = 86400 if error.code in (401, 403) else 3600
+                header = error.headers.get("Retry-After") if error.headers else None
+                self.pause(host, max(base, retry_after(header, self.clock())), f"http_{error.code}")
+            else:
+                self.cache[url] = UNKNOWN
+            return UNKNOWN
+        except OSError:
+            self.pause(host, 1800, "network")
+            return UNKNOWN
+        except (ValueError, LookupError):
+            self.cache[url] = UNKNOWN
+            return UNKNOWN
+        finally:
+            self.next_allowed[host] = self.monotonic() + locals().get("delay", 3)
 
 
 TARGETS = """
@@ -189,7 +260,7 @@ def d1_query(sql, params=()):
     return data["result"][0]
 
 
-def check_record(row, observe=fetch):
+def check_record(row, observe):
     urls = json.loads(row["exact_urls"] or "[]")
     raw_url = row["direct_url"] or (row["favorite_key"][3:] if row["favorite_key"].startswith("ad:") else "")
     if raw_url:
@@ -210,8 +281,10 @@ def main():
     d1_query(SCHEMA.read_text())
     targets = d1_query(TARGETS)["results"]
     at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds")
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-        observations = list(pool.map(check_record, targets))
+    d1_query(COOLDOWN)
+    pauses = d1_query("SELECT host,resume_at FROM property_listing_host_pause")["results"]
+    crawl = Crawl(pauses, lambda *args: d1_query(PAUSE_SAVE, args))
+    observations = [check_record(row, crawl) for row in targets]
     for row, (url, result) in zip(targets, observations):
         key, rev = row["favorite_key"], row["revision"]
         state, evidence, company, person, phone, email, *extra = result
