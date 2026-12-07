@@ -1,11 +1,31 @@
 import {describe,it,expect} from 'vitest';
 import {searchParams,liveSql} from '../unified-properties';
-import {renderUnified,archiveRows} from '../unified-property-render';
+import {renderUnified,archiveRows,renderPropertyCards} from '../unified-property-render';
 describe('unified property interface',()=>{
  it('same base URL defaults to all inventory and bank archive is explicit',()=>{expect(searchParams('https://x/api/private-kanashin').mode).toBe('inventory');expect(searchParams('https://x/api/private-kanashin?bank=all').mode).toBe('inventory');expect(searchParams('https://x/api/private-kanashin?bank=kanashin').mode).toBe('archive')});
  it('queries all source rows for inventory without a Notion-only gate',()=>{const q=liveSql(searchParams('https://x/?mode=inventory&area=群馬県&source=muse&q=前橋'));expect(q.args).toEqual(['群馬県','muse','前橋','群馬県','muse','前橋']);expect(q.rows).toContain('FROM properties');expect(q.rows).not.toContain("WHERE source='notion'")});
  it('uses published ranking generation, no fuzzy join',()=>{const q=liveSql(searchParams('https://x/?mode=ranked'));expect(q.rows).toContain('v_rank_active');expect(q.rows).not.toContain('match_key');expect(q.rows).toContain('v_property_rank_identity')});
  it('has common favorite controls and escapes data',()=>{const f=searchParams('https://x/?mode=new');const s=renderUnified(f,{total:1,limit:25,rows:[{id:'abc',source:'muse',name:'<script>bad</script>'}]},[]);expect(s).toContain('data-fav="muse:abc"');expect(s).not.toContain('<script>bad</script>');expect(s).toContain('統一物件ダッシュボード')});
+ it('lists owner research observations separately and renders an escaped compact card',()=>{
+  const f=searchParams('https://x/?mode=research&sort=new');
+  const query=liveSql(f).rows;
+  expect(f.mode).toBe('research');
+  expect(query).toContain("status IN ('active','hold') AND source='ai_observation'");
+  expect(query).toContain('property_listing_archive');
+  expect(query).toContain('property_exclusions');
+  expect(query).not.toContain('list=\'reco\'');
+  const row={id:'aiobs:fixture',source:'ai_observation',name:'Fixture',address:'Test address',station:'Test',walk_min:8,price_man:300,source_url:'https://example.org/ad/1',raw_json:JSON.stringify({observation:{evidenceNote:'試算。買値上限約152万（18%、未打診）。<script>test</script>'}})};
+  const markup=renderPropertyCards(f,[row]);
+  expect(markup).toContain('research-card');
+  expect(markup).toContain('正式推薦ではありません');
+  expect(markup).toContain('300万円');
+  expect(markup).toContain('徒歩8分');
+  expect(markup).toContain('約152万円');
+  expect(markup).toContain('https://example.org/ad/1');
+  expect(markup).not.toContain('<script>test</script>');
+  expect(renderPropertyCards(searchParams('https://x/?mode=inventory'),[row])).not.toContain('research-card');
+  expect(renderUnified(f,{total:1,limit:25,rows:[row]},[])).toContain('id="top-research-only"');
+ });
  it('keeps original archive card and its favorite identifier',()=>{const f=searchParams('https://x/?bank=kanashin');const a=archiveRows('<section data-key="p1"><h2>横浜市A</h2><button data-fav="p1">☆</button></section>',f);expect(a.total).toBe(1);expect(a.body).toContain('data-fav="p1"');expect(renderUnified(f,{total:0,rows:[],limit:25},[],a)).toContain('統一物件ダッシュボード')});
  it('places a full-scope new-only control above other filters and enforces date on the server',()=>{
   const f=searchParams('https://x/?mode=new&bank=all&area=all&sort=new');

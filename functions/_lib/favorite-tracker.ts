@@ -632,7 +632,7 @@ tr.row-closed td{background:#e8ebed!important}
 ${investmentScenarioStyle}
 </style></head><body><main class="wrap">
 <header class="top">
- <div><h1>📊 お気に入り物件 進捗・買付・タイムリミット一覧表</h1>
+ <div><h1>📊 お気に入り物件 進捗・買付・タイムリミット一覧表</h1><p><a href="/api/private-kanashin?mode=research&amp;sort=new">仕入れ調査候補を見る</a></p>
  <div class="sub">全AI（Muse / Dots / ChatGPT / Claude / Codex / Antigravity）共通のD1進捗正本・デフォルト総合点数順</div></div>
  <div class="nav">
   <a href="/api/private-kanashin?mode=inventory&amp;bank=all">← 物件検索へ戻る</a>

@@ -1,6 +1,6 @@
 import {PREFS,OTHER_KANTO,parseFilters,type Filters} from './property-filters';
 const bankAliases:Record<string,string[]>={kanashin:['かながわ信金','かながわ信用金庫','神奈川信金','神奈川信用金庫','神奈川の信金'],kanashin_db:['かながわ信金','かながわ信用金庫','神奈川信金','神奈川信用金庫','神奈川の信金'],shizuoka:['静岡銀行'],jfc:['日本政策金融公庫'],resona:['りそな銀行'],yokohama:['横浜銀行'],chiba:['千葉銀行'],shichijushichi:['七十七銀行'],kobe:['神戸信用金庫','神戸信金'],asuka:['あすか信用組合','あすか信組','飛鳥信用組合'],kiraboshi:['きらぼし銀行'],gunma:['群馬銀行'],tochigi:['栃木銀行'],ashikaga:['足利銀行']};
-const modes=['ranked','discovery','new','inventory','review','archive'] as const;
+const modes=['ranked','discovery','new','inventory','research','review','archive'] as const;
 export type Mode=typeof modes[number];
 export const DISCOVERY_LIMIT=100;
 export type Search=Filters&{mode:Mode;q:string;source:string;genre:string;structure:string;sort:string;scored:string;maxPrice?:number;minYield?:number;maxWalk?:number;rebuild?:string;pending?:boolean};
@@ -69,7 +69,7 @@ export function liveSql(f:Search){
   const cte="WITH ranked_input AS (SELECT r.*,i.canonical_id,i.identity_state,i.matched_source_id,"+rankScore+" AS effective_score,CASE WHEN "+safeScore('r.total_score')+" IS NULL THEN "+rankPrelim('r','score_json')+" END AS preliminary_json,"+rankPrelim('r','rank')+" AS preliminary_rank FROM v_rank_active r JOIN v_property_rank_identity i ON i.list=r.list AND i.rid=r.rid), r AS (SELECT *,ROW_NUMBER() OVER(PARTITION BY canonical_id ORDER BY effective_score DESC,pos,rid) AS rn FROM ranked_input WHERE "+w+")";
   return {args,count:cte+' SELECT count(*) n FROM r WHERE rn=1',rows:cte+" SELECT COALESCE(NULLIF(property_id,''),rid) AS id,'ranking' AS source,name,address,station,kind AS genre,price AS price_text,yield AS yield_text,structure,built AS built_text,effective_score AS score,CASE WHEN total_score IS NULL THEN COALESCE(preliminary_rank,rank) ELSE rank END AS rank,preliminary_json,ai_status,top_risk,notion_url AS notion_page,drive_url,run_at AS last_seen,canonical_id,identity_state,matched_source_id,raw_json FROM r WHERE rn=1 ORDER BY "+(f.sort==='new'?'run_at DESC,effective_score DESC':'effective_score DESC,run_at DESC')+",id LIMIT ? OFFSET ?"};
  }
- let w=f.pending&&f.mode==='inventory'?"status='hold' AND source='ai_observation' AND price_man>0":"status='active' AND price_man>0";
+ let w=f.mode==='research'?"status IN ('active','hold') AND source='ai_observation' AND price_man>0":f.pending&&f.mode==='inventory'?"status='hold' AND source='ai_observation' AND price_man>0":"status='active' AND price_man>0";
  if(f.mode==='new')w+=" AND first_seen>=date('now','+9 hours','-1 day')";
  if(f.maxPrice){w+=" AND price_man<=?";args.push(f.maxPrice)}
  if(f.minYield){w+=" AND gross_yield>=?";args.push(f.minYield)}
@@ -102,7 +102,7 @@ export function liveSql(f:Search){
  const better="("+priority('peer')+"<"+priority('properties')+" OR ("+priority('peer')+"="+priority('properties')+" AND (COALESCE(peer.last_seen,'')>COALESCE(properties.last_seen,'') OR (COALESCE(peer.last_seen,'')=COALESCE(properties.last_seen,'') AND peer.property_id<properties.property_id))))";
  const exclusion=" AND "+retired('properties')+" AND NOT EXISTS (SELECT 1 FROM property_listing_groups g WHERE g.url=properties.source_url AND g.conflict=0 AND NOT EXISTS(SELECT 1 FROM property_notion_retired_pages t WHERE t.target_id=properties.property_id) AND EXISTS (SELECT 1 FROM properties peer WHERE peer.source_url=g.url AND "+w+" AND "+retired('peer')+" AND NOT EXISTS(SELECT 1 FROM property_notion_retired_pages t WHERE t.target_id=peer.property_id) AND "+better+"))";
  w+=" AND properties.property_id NOT IN (SELECT i.property_id FROM v_property_identity i JOIN property_listing_archive a ON i.canonical_id=a.canonical_id WHERE i.property_id IS NOT NULL)";
- const hardExclude=f.rebuild||f.mode==='review'||f.mode==='discovery'?" AND NOT EXISTS (SELECT 1 FROM property_exclusions x WHERE x.excluded=1 AND (x.source_id=properties.property_id OR x.exclusion_key=(SELECT i.canonical_id FROM v_property_identity i WHERE i.property_id=properties.property_id)))":"";
+ const hardExclude=f.rebuild||f.mode==='review'||f.mode==='discovery'||f.mode==='research'?" AND NOT EXISTS (SELECT 1 FROM property_exclusions x WHERE x.excluded=1 AND (x.source_id=properties.property_id OR x.exclusion_key=(SELECT i.canonical_id FROM v_property_identity i WHERE i.property_id=properties.property_id)))":"";
  const base=" FROM "+from+" WHERE "+w+exclusion+hardExclude+scoreWhere(f,effectiveScore);
  const count=f.mode==='discovery'
   ? "SELECT count(*) n FROM (SELECT 1"+base+" LIMIT "+DISCOVERY_LIMIT+")"
