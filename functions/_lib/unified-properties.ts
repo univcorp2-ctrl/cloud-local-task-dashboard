@@ -3,13 +3,13 @@ const bankAliases:Record<string,string[]>={kanashin:['かながわ信金','か�
 const modes=['ranked','discovery','new','inventory','research','review','archive'] as const;
 export type Mode=typeof modes[number];
 export const DISCOVERY_LIMIT=100;
-export type Search=Filters&{mode:Mode;q:string;source:string;genre:string;structure:string;sort:string;scored:string;maxPrice?:number;minYield?:number;maxWalk?:number;rebuild?:string;pending?:boolean};
+export type Search=Filters&{mode:Mode;q:string;source:string;genre:string;structure:string;sort:string;scored:string;maxPrice?:number;minYield?:number;maxWalk?:number;rebuild?:string;pending?:boolean;qualified?:boolean};
 const sources=['all','notion','muse','terass','terass_house','cgs','estateboard','daiwa','ai_observation'];
 export function searchParams(url:string):Search{
  const u=new URL(url),p=u.searchParams;const f=parseFilters(url);
- const mode=p.get('mode') as Mode;const source=p.get('source')??'all';
+ const requested=p.get('mode') as Mode;const mode=p.get('qualified')==='1'&&!['inventory','new','review','discovery'].includes(requested)?'inventory':requested;const source=p.get('source')??'all';
  const positive=(key:string,max:number)=>{const raw=p.get(key);const v=Number(raw);return raw&&Number.isFinite(v)&&v>0&&v<=max?v:undefined};
- return {...f,pending:p.get('pending')==='1',bank:p.has('bank')?f.bank:'all',mode:(mode==='ranked'||mode==='archive')&&(positive('maxPrice',1000000)||positive('minYield',100)||positive('maxWalk',180)||['yes','verified','hold'].includes(p.get('rebuild')??''))?'inventory':modes.includes(mode)?mode:p.get('bank')==='kanashin'?'archive':'inventory',q:(p.get('q')??'').trim().slice(0,80),source:sources.includes(source)?source:'all',genre:(p.get('genre')??'').trim().slice(0,40),structure:(p.get('structure')??'').trim().slice(0,40),sort:p.get('sort')==='price'?'price':p.get('sort')==='new'||(!p.has('sort')&&mode==='new')?'new':'score',scored:['yes','no'].includes(p.get('scored')??'')?p.get('scored')!:'all',...(positive('maxPrice',1000000)?{maxPrice:positive('maxPrice',1000000)}:{}),...(positive('minYield',100)?{minYield:positive('minYield',100)}:{}),...(positive('maxWalk',180)?{maxWalk:positive('maxWalk',180)}:{}),...(['yes','verified','hold'].includes(p.get('rebuild')??'')?{rebuild:p.get('rebuild')!}:{})};
+ return {...f,qualified:p.get('qualified')==='1',pending:p.get('pending')==='1',bank:p.has('bank')?f.bank:'all',mode:(mode==='ranked'||mode==='archive')&&(positive('maxPrice',1000000)||positive('minYield',100)||positive('maxWalk',180)||['yes','verified','hold'].includes(p.get('rebuild')??''))?'inventory':modes.includes(mode)?mode:p.get('bank')==='kanashin'?'archive':'inventory',q:(p.get('q')??'').trim().slice(0,80),source:sources.includes(source)?source:'all',genre:(p.get('genre')??'').trim().slice(0,40),structure:(p.get('structure')??'').trim().slice(0,40),sort:p.get('sort')==='price'?'price':p.get('sort')==='new'||(!p.has('sort')&&mode==='new')?'new':'score',scored:['yes','no'].includes(p.get('scored')??'')?p.get('scored')!:'all',...(positive('maxPrice',1000000)?{maxPrice:positive('maxPrice',1000000)}:{}),...(positive('minYield',100)?{minYield:positive('minYield',100)}:{}),...(positive('maxWalk',180)?{maxWalk:positive('maxWalk',180)}:{}),...(['yes','verified','hold'].includes(p.get('rebuild')??'')?{rebuild:p.get('rebuild')!}:{})};
 }
 const path=(k:string)=>"json_extract(CASE WHEN json_valid(raw_json) THEN raw_json ELSE '{}' END,'$.notion.\""+k+"\"')";
 const bank=path('融資候補銀行'),score=path('総合点'),stage=path('パイプライン段階'),sale=path('販売確認'),status=path('ステータス');
@@ -19,6 +19,8 @@ const preliminary=(alias:string,field:string)=>"(SELECT ps."+field+" FROM proper
 const rankPrelim=(alias:string,field:string)=>"(SELECT ps."+field+" FROM property_preliminary_scores ps WHERE ps.property_id='ranking:'||"+alias+".list||':'||"+alias+".rid AND ps.source_row_hash=(SELECT generation_id FROM ranking_active_generation WHERE id=1) AND ps.formula_sha='c76284c9d92c6a7ab55593a0f5d117764dd74e14')";
 const effectiveScore="COALESCE("+storedScore+","+preliminary('properties','total_score')+")";
 const scoreWhere=(f:Search,expr:string)=>f.scored==='yes'?' AND ('+expr+') IS NOT NULL':f.scored==='no'?' AND ('+expr+') IS NULL':'';
+const inactiveSale="'掲載終了','販売終了','成約済','売却済','販売中止','販売停止','売止め','売り止め','募集終了'";
+const rejectedStage="'見送り','重複統合済','失効','失効・売却済','成約済','売却済','掲載終了','販売終了'";
 const deny="'見送り','買付済','成約済','売却済','掲載終了','販売終了','重複統合済','失効','紹介停止','HOLD','本人承認待ち','本人GO待ち','外部回答待ち'";
 const bankWhere=(f:Search,expr:string,args:unknown[])=>{const a=bankAliases[f.bank]??[];if(!a.length)return '';args.push(...a);return ' AND ('+a.map(()=>"instr(COALESCE("+expr+",''),?)>0").join(' OR ')+')'};
 export const genreOptions:Record<string,string>={'':'全種別','戸建':'戸建','アパート':'一棟アパート','マンション':'一棟マンション','土地':'土地','区分':'区分マンション','店舗':'店舗・事務所','宿泊':'宿泊施設','その他':'その他'};
@@ -70,6 +72,7 @@ export function liveSql(f:Search){
   return {args,count:cte+' SELECT count(*) n FROM r WHERE rn=1',rows:cte+" SELECT COALESCE(NULLIF(property_id,''),rid) AS id,'ranking' AS source,name,address,station,kind AS genre,price AS price_text,yield AS yield_text,structure,built AS built_text,effective_score AS score,CASE WHEN total_score IS NULL THEN COALESCE(preliminary_rank,rank) ELSE rank END AS rank,preliminary_json,ai_status,top_risk,notion_url AS notion_page,drive_url,run_at AS last_seen,canonical_id,identity_state,matched_source_id,raw_json FROM r WHERE rn=1 ORDER BY "+(f.sort==='new'?'run_at DESC,effective_score DESC':'effective_score DESC,run_at DESC')+",id LIMIT ? OFFSET ?"};
  }
  let w=f.mode==='research'?"status IN ('active','hold') AND source='ai_observation' AND price_man>0":f.pending&&f.mode==='inventory'?"status='hold' AND source='ai_observation' AND price_man>0":"status='active' AND price_man>0";
+ w+=" AND COALESCE("+sale+",'') NOT IN ("+inactiveSale+") AND COALESCE("+stage+",'') NOT IN ("+rejectedStage+") AND COALESCE("+status+",'') NOT IN ("+rejectedStage+")";
  if(f.mode==='new')w+=" AND first_seen>=date('now','+9 hours','-1 day')";
  if(f.maxPrice){w+=" AND price_man<=?";args.push(f.maxPrice)}
  if(f.minYield){w+=" AND gross_yield>=?";args.push(f.minYield)}
@@ -79,6 +82,17 @@ export function liveSql(f:Search){
  const negativeRebuild="lower(trim(COALESCE(rebuild_ok,''))) IN ('不可','再建築不可','no','false','0')";
  const proof="CASE WHEN json_valid(raw_json) THEN raw_json ELSE '{}' END";
  const verifiedRebuild="("+positiveRebuild+" AND COALESCE(json_extract("+proof+",'$.rebuild_verification.status'),'')='verified' AND COALESCE(json_extract("+proof+",'$.rebuild_verification.source_kind'),'') IN ('admin','broker_written') AND length(trim(COALESCE(json_extract("+proof+",'$.rebuild_verification.evidence_ref'),'')))>0 AND length(trim(COALESCE(json_extract("+proof+",'$.rebuild_verification.verified_at'),'')))>0)";
+ // An owner's recommendation requires explicitly verified, dated evidence; last_seen is not an inventory check.
+ const inv=(key:string)=>"json_extract("+proof+",'$.investment_verification."+key+"')";
+ const requiredLegal=['frontage','planning','sediment_red','sediment_yellow','water','building'].map(k=>"COALESCE("+inv(k+"_ref")+",'') LIKE 'https://%'").join(' AND ');
+ const approvedScope=f.qualified&&(f.mode==='inventory'||f.mode==='new'||f.mode==='review'||f.mode==='discovery');
+ const verifiedComp="CASE WHEN json_type("+proof+",'$.investment_verification.closed_comps')='array' THEN "+inv('closed_comps')+" ELSE '[]' END";
+ const compItem="CASE WHEN c.type='object' THEN c.value ELSE '{}' END";
+ const verifiedPrice=inv('adjusted_market_price_man');
+ const discount="CASE WHEN typeof("+verifiedPrice+") IN ('integer','real') AND "+verifiedPrice+">0 THEN 100.0*("+verifiedPrice+"-price_man)/"+verifiedPrice+" END";
+ if(approvedScope){
+   w+=" AND "+verifiedRebuild+" AND walk_min BETWEEN 0 AND 14 AND COALESCE("+inv('legal_status')+",'')='all_green' AND "+requiredLegal+" AND typeof("+inv('legal_frontage_m')+") IN ('integer','real') AND "+inv('legal_frontage_m')+">=2 AND date("+inv('verified_at')+") BETWEEN date('now','-30 days') AND date('now') AND COALESCE("+inv('inventory_status')+",'')='confirmed_available' AND COALESCE("+inv('inventory_ref')+",'') LIKE 'https://%' AND datetime("+inv('inventory_at')+") BETWEEN datetime('now','-7 days') AND datetime('now') AND ("+discount+")>=20 AND datetime("+inv('comp_as_of')+") BETWEEN datetime('now','-90 days') AND datetime('now') AND (SELECT COUNT(DISTINCT json_extract("+compItem+",'$.id')) FROM json_each("+verifiedComp+") c WHERE json_extract("+compItem+",'$.url') LIKE 'https://%' AND date(json_extract("+compItem+",'$.closed_date')) BETWEEN date('now','-36 months') AND date('now'))>=3 AND typeof("+inv('gross_on_total_pct')+") IN ('integer','real') AND "+inv('gross_on_total_pct')+">=18";
+ }
  if(f.rebuild==='yes')w+=" AND "+positiveRebuild;
  if(f.rebuild==='verified')w+=" AND "+verifiedRebuild;
  if(f.rebuild==='hold')w+=" AND NOT ("+negativeRebuild+") AND NOT "+verifiedRebuild;
@@ -93,16 +107,18 @@ export function liveSql(f:Search){
  w+=genreWhere(f.genre,"COALESCE(genre,'')",args);w+=structureWhere(f.structure,args);
  w+=bankWhere(f,bank,args);
  // Keep source IDs distinct. Never merge different physical assets using approximate match_key.
- const fields="property_id AS id,source,source_url,name,address,pref,station,line,walk_min,genre,price_man,gross_yield,rent_year_man,structure,built_year,land_m2,building_m2,units,rebuild_ok,hazard,first_seen,last_seen,notion_page,"+bank+" AS bank,"+effectiveScore+" AS score,raw_json,CASE WHEN "+storedScore+" IS NULL THEN "+preliminary('properties','score_json')+" END AS preliminary_json,COALESCE("+path('総合ランク')+","+preliminary('properties','rank')+") AS rank,"+stage+" AS pipeline,"+sale+" AS sale,"+path('次の一手')+" AS next_action,"+path('主なリスク')+" AS top_risk";
+ const fields="property_id AS id,source,source_url,name,address,pref,station,line,walk_min,genre,price_man,gross_yield,rent_year_man,structure,built_year,land_m2,building_m2,units,rebuild_ok,hazard,first_seen,last_seen,notion_page,"+bank+" AS bank,"+effectiveScore+" AS score,raw_json,CASE WHEN "+storedScore+" IS NULL THEN "+preliminary('properties','score_json')+" END AS preliminary_json,COALESCE("+path('総合ランク')+","+preliminary('properties','rank')+") AS rank,"+stage+" AS pipeline,"+sale+" AS sale,"+path('次の一手')+" AS next_action,"+path('主なリスク')+" AS top_risk,"+(approvedScope?discount:"NULL")+" AS verified_discount_pct";
  const order=f.sort==='price'?'price_man ASC,score DESC,property_id':f.sort==='new'?'first_seen DESC,property_id':'score DESC,gross_yield DESC,last_seen DESC,property_id';
  const useIndex=(f.mode==='new'||f.mode==='inventory')&&f.sort==='new'&&f.area==='all'&&f.source==='all'&&f.bank==='all'&&!f.q&&!f.genre&&!f.structure;
  const from='properties'+(useIndex?' INDEXED BY idx_prop_web_first_seen':'');
  const retired=(alias:string)=>'NOT EXISTS (SELECT 1 FROM property_notion_retired_pages t WHERE t.alias_id='+alias+'.property_id AND t.alias_id<>t.target_id)';
  const priority=(alias:string)=>"CASE WHEN "+alias+".source='notion' THEN 0 ELSE 1 END";
  const better="("+priority('peer')+"<"+priority('properties')+" OR ("+priority('peer')+"="+priority('properties')+" AND (COALESCE(peer.last_seen,'')>COALESCE(properties.last_seen,'') OR (COALESCE(peer.last_seen,'')=COALESCE(properties.last_seen,'') AND peer.property_id<properties.property_id))))";
+ const hardNegative=f.mode!=='research'&&!f.pending?" AND NOT ("+negativeRebuild+")":"";
+ w+=hardNegative;
  const exclusion=" AND "+retired('properties')+" AND NOT EXISTS (SELECT 1 FROM property_listing_groups g WHERE g.url=properties.source_url AND g.conflict=0 AND NOT EXISTS(SELECT 1 FROM property_notion_retired_pages t WHERE t.target_id=properties.property_id) AND EXISTS (SELECT 1 FROM properties peer WHERE peer.source_url=g.url AND "+w+" AND "+retired('peer')+" AND NOT EXISTS(SELECT 1 FROM property_notion_retired_pages t WHERE t.target_id=peer.property_id) AND "+better+"))";
  w+=" AND properties.property_id NOT IN (SELECT i.property_id FROM v_property_identity i JOIN property_listing_archive a ON i.canonical_id=a.canonical_id WHERE i.property_id IS NOT NULL)";
- const hardExclude=f.rebuild||f.mode==='review'||f.mode==='discovery'||f.mode==='research'?" AND NOT EXISTS (SELECT 1 FROM property_exclusions x WHERE x.excluded=1 AND (x.source_id=properties.property_id OR x.exclusion_key=(SELECT i.canonical_id FROM v_property_identity i WHERE i.property_id=properties.property_id)))":"";
+ const hardExclude=" AND NOT EXISTS (SELECT 1 FROM property_exclusions x WHERE x.excluded=1 AND (x.source_id=properties.property_id OR x.exclusion_key=(SELECT i.canonical_id FROM v_property_identity i WHERE i.property_id=properties.property_id)))";
  const base=" FROM "+from+" WHERE "+w+exclusion+hardExclude+scoreWhere(f,effectiveScore);
  const count=f.mode==='discovery'
   ? "SELECT count(*) n FROM (SELECT 1"+base+" LIMIT "+DISCOVERY_LIMIT+")"
