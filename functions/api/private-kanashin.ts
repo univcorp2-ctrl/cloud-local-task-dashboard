@@ -6,7 +6,7 @@ import { searchParams,liveSearch,liveSearchPage,liveGet,sourceStats,propertyDeta
 import { archiveRows,linkArchiveIdentity,renderUnified,renderPropertyCards,attachVerifiedContacts } from '../_lib/unified-property-render';
 import { listTrackerItems,renderFavoriteTrackerPage } from '../_lib/favorite-tracker';
 interface Env extends AuthEnv { TCC_STATE?: KVNamespace; HIRO_DATA?: D1Database }
-const UI_VERSION='research-candidates-v1';
+const UI_VERSION='property-feedback-v1';
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
  const auth = await authorize(request, env);
  if (!auth.ok) {
