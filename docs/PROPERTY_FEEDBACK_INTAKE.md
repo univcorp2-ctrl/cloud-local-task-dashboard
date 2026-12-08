@@ -1,0 +1,6 @@
+# Property comments and AI instructions
+- Target: existing private property dashboard. Owner identity and same-origin JSON writes are mandatory.
+- Property requests use the existing canonical ID with source row verification. Search requests store the normalized filter snapshot as provided when submitted. A filter is not authorization to contact all matches.
+- Comments are stored separately from AI instructions. Assignment in the form records the requested AI only; it is not evidence an AI accepted or ran a task. Keep instructions as plain text, never shell or SQL. In this intake release instructions remain queued until an authorized, separately tested worker is connected. The existing outbound workflow and dispatch approvals are not changed.
+- Apply additive migration: `wrangler d1 execute hiro-data --remote --file migrations/hiro-data/20261208_property_feedback.sql`. Verify the table and then deploy the Pages build using the existing process. Test owner-authenticated comments, listing-scope instructions, and history read-back. Requests without the table fail closed; the form retains the input.
+- Roll back the deploy without deleting the data. Keep this private; no customer text belongs in the public repo or static build.
