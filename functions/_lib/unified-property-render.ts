@@ -3,6 +3,7 @@ import {renderEconomicProfit,economicProfitScript} from './economic-profit';
 import {areaOf,matchesArea} from './property-filters';
 import {cards} from './kanashin';
 import {PREFS,genreOptions,structureOptions,matchesGenre,matchesStructure,type Search,type Mode} from './unified-properties';
+import {directContactRef} from './property-contact-state';
 type D=Record<string,unknown>;
 const e=(x:unknown)=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const val=(x:unknown)=>x===undefined||x===null||x===''?'調査中':e(x);
@@ -27,18 +28,8 @@ function listingLink(x:unknown){
  }catch{return ''}
 }
 function humanContactLink(x:unknown){
- try{
-  const u=new URL(String(x));
-  if(u.protocol!=='https:'||u.username||u.password)return '';
-  if(u.hostname==='mail.google.com'&&u.pathname.startsWith('/mail/')&&
-    /^#(?:all|inbox|sent)\/[a-f0-9]{12,32}$/i.test(u.hash)&&u.searchParams.get('authuser')?.includes('@'))
-    return link(u.href,'担当者メール');
-  if(u.hostname==='www.rakumachi.jp'&&/^\/message\/\d+\/?$/.test(u.pathname))
-    return link(u.origin+u.pathname,'担当者メッセージ');
-  if(u.hostname==='www.kenbiya.com'&&/^\/request\/\d+\/[a-z0-9]+\/?$/i.test(u.pathname))
-    return link(u.origin+u.pathname,'担当者メッセージ');
- }catch{/* not verified */}
- return '';
+ const ref=directContactRef({thread_ref:x});
+ return ref?link(ref,ref.startsWith('https://mail.google.com/')?'担当者メール':'担当者メッセージ'):'';
 }
 function contactSlot(value:unknown){
  return '<span class="verified-contact">'+(humanContactLink(value)||'<span class="btn link-missing contact-unverified">担当者連絡・未確認</span>')+'</span>';
@@ -397,12 +388,13 @@ async function openEvidence(b){
  box.hidden=!box.hidden;b.setAttribute('aria-expanded',String(!box.hidden));if(box.hidden)return;
  box.textContent='記録取得中…';b.disabled=true;
  try{const q=new URLSearchParams({key:f.dataset.fav,id:f.dataset.sourceId||f.dataset.legacyFav||f.dataset.fav,source:f.dataset.source||'archive'});const r=await fetch('/api/property-evidence?'+q,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('read');const d=await r.json();
- box.replaceChildren();const h=document.createElement('p');h.textContent=kind==='sale'?d.saleText:(d.progress?.status||'連絡記録の照合・進捗確認');box.append(h);
+ box.replaceChildren();const h=document.createElement('p');h.textContent=kind==='sale'?d.saleText:(d.contactState?.requestLabel||d.progress?.status||'連絡記録の照合・進捗確認');box.append(h);
  const appendLine=(label,value)=>{const p=document.createElement('p');p.textContent=label+'：'+value;box.append(p)};
  const appendLink=(href,label)=>{try{const u=new URL(href);if(u.protocol!=='https:'||u.username||u.password)return;const a=document.createElement('a');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=label;box.append(a)}catch{}};
+ if(kind==='mail'&&d.contactState){const s=d.contactState;appendLine('資料請求状態',s.requestLabel||'未照合');appendLine('フォロー状態',s.followupLabel||'未確認');appendLine('横断照合日時',s.lastCheckedAt||'未取得');appendLine('最終送信（原証記録）',s.lastSentAt||'未取得');appendLine('最終返信（原証記録）',s.lastRepliedAt||'未取得');appendLine('状態の経過日数',s.ageDays===null||s.ageDays===undefined?'未取得':s.ageDays+'日');appendLine('次行動期限（台帳）',s.nextActionAt||'未登録・未確認');appendLine('担当AI',s.responsibleAI||'未取得');appendLine('状態の台帳ID',s.evidenceRecordId||'未取得');appendLine('照合範囲','同一掲載URLの連絡台帳。資料請求用途・会社一致・全口座照合は未検証');if(d.historyTruncated)appendLine('取得範囲','最新100件。全履歴・過去の停止条件は未照合')}
  if(kind==='mail'){if(Number(d.progress?.overdueDays)>0){const p=document.createElement('p');p.className='follow-overdue';p.textContent='期限超過 '+d.progress.overdueDays+'日｜至急照合・自動送信はしない';box.append(p)}appendLine('次の行動',d.progress?.nextAction||'既存メール・媒体・資料を物件IDで照合');appendLine('次回確認・台帳予定',d.progress?.nextFollow||d.progress?.nextCheck||'個別予定未登録・照合が必要');appendLine('再請求',d.progress?.resend||'送信済み・停止条件の照合まで再送しない')}
  const rows=kind==='sale'?(d.saleEvents||[]):(d.events||[]);if(!rows.length){appendLine('確認状況','原証照合待ち。未送信・未販売とは断定しません。')}
- for(const x of rows){appendLine('記録',[x.at||'日時未確認',x.channel,x.direction,x.result,x.counterpart,x.evidence].filter(Boolean).join(' ｜ '));if(x.nextFollow)appendLine('記録上の次回予定',x.nextFollow);if(x.directLink)appendLink(x.directLink,x.directKind==='gmail'?'Gmailの該当メールを直接開く':x.directKind==='media'?'媒体の該当メッセージを開く':'メール・媒体の原証を開く');else if(kind==='mail')appendLine('原証リンク','未取得・検索ページで代用しない');if(x.link)appendLink(x.link,'台帳記録を開く')}
+ for(const x of rows){appendLine('記録',[x.at||'日時未確認',x.channel,x.direction,x.result,x.counterpart,x.evidence,x.responsibleAI,x.recordId].filter(Boolean).join(' ｜ '));if(x.nextFollow)appendLine('記録上の次回予定',x.nextFollow);if(x.directLink)appendLink(x.directLink,x.directKind==='gmail'?'Gmailの該当メールを直接開く':x.directKind==='media'?'媒体の該当メッセージを開く':'メール・媒体の原証を開く');else if(kind==='mail')appendLine('原証リンク','未取得・検索ページで代用しない');if(x.link)appendLink(x.link,'台帳記録を開く')}
  }catch{box.textContent='履歴の取得失敗・調査未完。次回巡回で接続と台帳を確認する対象です。再送は照合完了まで保留。'}finally{b.disabled=false}
 }
  const detailStates={queued:'受付済み｜調査開始待ち',running:'調査中',awaiting_reply:'返信待ち',done:'調査結果あり',hold:'保留｜確認できなかった項目あり',failed:'処理失敗'};
