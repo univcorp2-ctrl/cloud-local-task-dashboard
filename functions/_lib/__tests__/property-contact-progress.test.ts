@@ -1,8 +1,20 @@
 import {describe,it,expect,vi} from 'vitest';
-import {contactProgress,onRequestGet} from '../../api/property-evidence';
+import {contactProgress,directRef,onRequestGet} from '../../api/property-evidence';
 const owner='fixture-owner-token-at-least-24-characters';
 const listing='https://www.rakumachi.jp/syuuekibukken/kanto/kanagawa/dim1004/1234567/show.html';
 describe('property contact progress',()=>{
+ it('rejects anonymous and non-owner reads before touching storage',async()=>{
+  const prepare=vi.fn();
+  for(const [token,status] of [['',401],['fixture-agent-token-at-least-24-characters',403]] as const){
+   const request=new Request('https://example.test/api/property-evidence?source=ranking&id=ranked&key=canon',{headers:token?{Authorization:'Bearer '+token}:{}});
+   const r=await onRequestGet({request,env:{TCC_ACCESS_TOKEN:owner,TCC_AGENT_TOKEN:'fixture-agent-token-at-least-24-characters',HIRO_DATA:{prepare}}} as never);
+   expect(r.status).toBe(status);expect(r.headers.get('cache-control')).toContain('no-store');
+  }
+  expect(prepare).not.toHaveBeenCalled();
+ });
+ it('never offers a browser-dependent Gmail account as direct evidence',()=>{
+  expect(directRef({thread_ref:'https://mail.google.com/mail/u/0/#all/1234567890abcdef'})).toBe('');
+ });
  it('empty history is not unsent and no invented follow-up date',()=>{
   const p=contactProgress([]);
   expect(p.status).toContain('未送信とは断定しない');
@@ -33,5 +45,8 @@ describe('property contact progress',()=>{
   expect(d.events[1].directLink).toBe(verified.thread_ref);
   expect(d.events[0].direction).toBe('in');
   expect(d.progress.nextFollow).toBe('2026-11-30');
+  expect(d.contactState).toMatchObject({requestStatus:'replied',followupStatus:'hold',lastCheckedAt:null});
+  expect(d.contactState.scope).toContain('company_and_cross_account_reconciliation_unverified');
+  expect(r.headers.get('cache-control')).toContain('private');
  });
 });

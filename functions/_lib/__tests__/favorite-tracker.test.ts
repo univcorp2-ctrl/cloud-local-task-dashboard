@@ -14,8 +14,8 @@ function mockTrackerDb(){
    relay_board_url:'https://app.notion.com/p/board1',
    offer_tbl_status:'negotiating',offer_tbl_price:650,offer_conditions:'現金・現況有姿',
    grip_evidence_json:JSON.stringify([
-    {result:'buy_offer_pdf_sent',direction:'out',at:'2026-12-03T02:00:00Z',ref:'https://mail.google.com/mail/#all/1a123456789abcde'},
-    {result:'buy_offer_received_first',direction:'in',at:'2026-12-03T03:00:00Z',ref:'https://mail.google.com/mail/#all/1a123456789abcdf'}]),
+    {result:'buy_offer_pdf_sent',direction:'out',at:'2026-12-03T02:00:00Z',ref:'https://mail.google.com/mail/u/?authuser=fixture%40example.test#all/1a123456789abcde'},
+    {result:'buy_offer_received_first',direction:'in',at:'2026-12-03T03:00:00Z',ref:'https://mail.google.com/mail/u/?authuser=fixture%40example.test#all/1a123456789abcdf'}]),
    t_signal:'green',t_grip:'gripped',t_inv:'available',t_doc:'received',t_offer:'negotiating',t_offer_price:650,t_floor:680,
    t_price_note:'680万まで減額可と回答',t_rivals:0,t_rivals_note:'先行買付なし',t_deadline:'2026-12-20 17:00',t_deadline_note:'年内決済希望',
    t_email_status:'sent',t_email_to:'info@tokyo.example',
@@ -145,8 +145,9 @@ describe('favorite progress tracker page, API, and MCP tools',()=>{
  });
 
  it('does not promote a send, an unverified ranking, or superseded first place',()=>{
-  const p=(result:string,h:number,direction:string)=>({result,at:'2026-12-03T0'+h+':00:00Z',direction,ref:'https://mail.google.com/mail/#all/1a123456789abcde'});
+  const p=(result:string,h:number,direction:string)=>({result,at:'2026-12-03T0'+h+':00:00Z',direction,ref:'https://mail.google.com/mail/u/?authuser=fixture%40example.test#all/1a123456789abcde'});
   const send=p('buy_offer_pdf_sent',1,'out'),receipt=p('buy_offer_received',2,'in'),first=p('buy_offer_rank_first',3,'in');
+  expect(verifyGrip([{...send,ref:'https://mail.google.com/mail/u/0/#all/1a123456789abcde'}]).stage).toBe('unverified');
   expect(verifyGrip([send]).stage).toBe('sent');
   expect(verifyGrip([send,first]).stage).toBe('sent');
   expect(verifyGrip([send,receipt]).stage).toBe('received');
