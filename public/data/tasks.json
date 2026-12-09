@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T06:45:31Z",
+  "generatedAt": "2026-12-09T22:07:36Z",
   "redacted": true,
   "agents": [
     {
@@ -7,7 +7,7 @@
       "name": "GitHub Actions",
       "kind": "Cloud workflow",
       "status": "online",
-      "lastSeen": "2026-12-09T06:45:31Z",
+      "lastSeen": "2026-12-09T22:07:36Z",
       "taskCount": 2
     },
     {
@@ -27,13 +27,13 @@
       "environment": "univcorp2-ctrl/cloud-local-task-dashboard",
       "status": "running",
       "schedule": ".github/workflows/ci.yml",
-      "lastRun": "2026-12-09T06:45:11Z",
+      "lastRun": "2026-12-09T22:07:27Z",
       "nextRun": null,
       "durationSeconds": null,
       "successRate": 100.0,
       "command": ".github/workflows/ci.yml",
       "host": "github.com",
-      "detail": "https://github.com/univcorp2-ctrl/cloud-local-task-dashboard/actions/runs/48246234404"
+      "detail": "https://github.com/univcorp2-ctrl/cloud-local-task-dashboard/actions/runs/48416729343"
     },
     {
       "id": "github-d982e9854a8f",
@@ -42,13 +42,13 @@
       "environment": "univcorp2-ctrl/cloud-local-task-dashboard",
       "status": "failed",
       "schedule": ".github/workflows/favorite-listing-check.yml",
-      "lastRun": "2026-12-09T05:53:00Z",
+      "lastRun": "2026-12-09T21:12:50Z",
       "nextRun": null,
       "durationSeconds": null,
       "successRate": 0.0,
       "command": ".github/workflows/favorite-listing-check.yml",
       "host": "github.com",
-      "detail": "https://github.com/univcorp2-ctrl/cloud-local-task-dashboard/actions/runs/48239396794"
+      "detail": "https://github.com/univcorp2-ctrl/cloud-local-task-dashboard/actions/runs/48406512422"
     }
   ]
 }
