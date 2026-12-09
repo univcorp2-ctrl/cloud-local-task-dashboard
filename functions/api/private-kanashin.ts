@@ -23,7 +23,6 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
  if(new URL(request.url).searchParams.get('batch')==='kodate-20261202'){
    const html=await env.TCC_STATE?.get('private:kodate-batch:20261202');
    if(!html)return jsonResponse({error:'private_batch_unavailable'},503);
-   html=html.replace('<div class="favbar">','<div class="favbar"><a class="btn" href="/api/private-kanashin?mode=decision">購入判断ボード</a>');
  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Property-UI-Version':'kodate-batch-20261202-v1','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
  }
 
@@ -88,6 +87,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     html=renderUnified(filters,{total:row?1:0,rows:await attachVerifiedContacts(env.HIRO_DATA,row?[row]:[]),limit:25},stats,undefined,ui);
    }else {const data=await liveSearch(env.HIRO_DATA,filters);html=renderUnified(filters,{...data,rows:await attachVerifiedContacts(env.HIRO_DATA,data.rows)},stats,undefined,ui);}
  }catch{return jsonResponse({error:'master_query_failed'},503)}
+ html=html.replace('<div class="favbar">','<div class="favbar"><a class="btn" href="/api/private-kanashin?mode=decision">購入判断ボード</a>');
  return new Response(html,{headers:{
  'X-Property-UI-Version':UI_VERSION,'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive',
  'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
