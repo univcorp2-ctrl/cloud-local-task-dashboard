@@ -3,7 +3,9 @@ import { d1Store, kcall, KTOOLS } from '../_lib/kanashin';
 import {searchParams,liveSearch,liveGet,sourceStats,identityGet,identityStats} from '../_lib/unified-properties';
 import {observe} from '../_lib/property-observation';
 import {listTrackerItems,upsertTrackerItem} from '../_lib/favorite-tracker';
+import { putDecisionPacket } from '../_lib/property-decision';
 const UTOOLS=[
+{name:'property_decision_packet_record',description:'Record one verified property-bank evidence packet as an immutable D1 observation. No purchase, message, master ranking or grip mutation. Only use a verified original incoming brokerage email for inventory; blank analysis/doc URLs until a human-usable exact HTML/original is verified. Never fill from guesswork.',inputSchema:{type:'object',properties:{eventId:{type:'string'},canonicalId:{type:'string'},lane:{type:'string',enum:['kodate','kanashin','shizuoka','jfc','yokohama','other']},label:{type:'string'},verifiedAt:{type:'string'},inventory:{type:'string',enum:['available','negotiating','ended','unknown']},inventoryAt:{type:'string'},broker:{type:'string'},replyUrl:{type:'string'},documentsUrl:{type:'string'},analysisUrl:{type:'string'},sourceUrl:{type:'string'},note:{type:'string'},blocking:{type:'string'},priceMan:{type:'number'},offerMan:{type:'number'}},required:['eventId','canonicalId','lane','label','verifiedAt','inventory'],additionalProperties:false}},
 {name:'property_identity_get',description:'Read source rows for an exact canonical ID. Evidence conflicts remain separate; no fuzzy merge.',inputSchema:{type:'object',properties:{canonicalId:{type:'string'}},required:['canonicalId'],additionalProperties:false}},
 {name:'property_identity_status',description:'Current identity coverage and unresolved counts. Exact ad keys are not verified physical parcels.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
 {name:'property_observe',description:'Save a new evidence-backed AI observation into shared D1 properties; atomically journal operation and verify readback. Not a decision, recommendation, bank approval or overwrite of Notion/source rows. Stable recordKey provider:listingID; use same across AIs. First expectedRowHash empty, later exact row_hash. Source URL and offset-aware observation timestamp required. Numeric units: 万円, %, m2, years. Never use invented values.',inputSchema:{type:'object',properties:{operationId:{type:'string'},recordKey:{type:'string'},agent:{type:'string'},sourceUrl:{type:'string'},observedAt:{type:'string'},expectedRowHash:{type:'string'},patch:{type:'object',description:'name,address,pref,city,town,station,line,walk_min,genre,price_man,gross_yield,rent_year_man,structure,built_year,land_m2,building_m2,units,road_width_m,road_type,frontage_m,rebuild_ok,hazard,listed_date,status. Required name,address,price_man on create. Omit unknowns.'},evidenceNote:{type:'string'}},required:['operationId','recordKey','agent','sourceUrl','observedAt','expectedRowHash','patch'],additionalProperties:false}},
@@ -40,7 +42,8 @@ export const onRequestPost:PagesFunction<Env>=async({request,env})=>{
   const args=params.arguments??{};if(!args||typeof args!=='object'||Array.isArray(args))throw Error('invalid_arguments');
   const a=args as Record<string,unknown>;
   let result:unknown;
-  if(params.name==='property_observe')result=await observe(env.HIRO_DATA,a);
+  if(params.name==='property_decision_packet_record')result=await putDecisionPacket(env.HIRO_DATA,a);
+  else if(params.name==='property_observe')result=await observe(env.HIRO_DATA,a);
   else if(params.name==='property_identity_get')result=await identityGet(env.HIRO_DATA,String(a.canonicalId??''));
   else if(params.name==='property_identity_status')result=await identityStats(env.HIRO_DATA);
   else if(params.name==='property_sources')result=await sourceStats(env.HIRO_DATA);

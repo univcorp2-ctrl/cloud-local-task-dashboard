@@ -63,6 +63,7 @@ jobs:
             exit 0
           fi
           npx --yes wrangler@4 d1 execute hiro-data --remote --file migrations/hiro-data/20261208_property_feedback.sql
+          npx --yes wrangler@4 d1 execute hiro-data --remote --file migrations/hiro-data/20261209_property_decision.sql
           npx --yes wrangler@4 pages deploy dist --project-name cloud-local-task-dashboard --branch main --commit-dirty=true
 
   refresh-cloud-snapshot:

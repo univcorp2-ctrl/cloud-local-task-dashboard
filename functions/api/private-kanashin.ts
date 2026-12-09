@@ -4,6 +4,7 @@ import { propertyLoginPage } from '../_lib/property-login';
 import { d1Store, renderReport, REPORT_KEY } from '../_lib/kanashin';
 import { searchParams,liveSearch,liveSearchPage,liveGet,sourceStats,propertyDetailRow } from '../_lib/unified-properties';
 import { archiveRows,linkArchiveIdentity,renderUnified,renderPropertyCards,attachVerifiedContacts } from '../_lib/unified-property-render';
+import { listDecisionPackets,renderDecisionPage } from '../_lib/property-decision';
 import { listTrackerItems,renderFavoriteTrackerPage } from '../_lib/favorite-tracker';
 interface Env extends AuthEnv { TCC_STATE?: KVNamespace; HIRO_DATA?: D1Database }
 const UI_VERSION='property-feedback-v1';
@@ -22,10 +23,19 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
  if(new URL(request.url).searchParams.get('batch')==='kodate-20261202'){
    const html=await env.TCC_STATE?.get('private:kodate-batch:20261202');
    if(!html)return jsonResponse({error:'private_batch_unavailable'},503);
-   return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Property-UI-Version':'kodate-batch-20261202-v1','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
+   html=html.replace('<div class="favbar">','<div class="favbar"><a class="btn" href="/api/private-kanashin?mode=decision">購入判断ボード</a>');
+ return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Property-UI-Version':'kodate-batch-20261202-v1','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
  }
 
  const filters=searchParams(request.url);const params=new URL(request.url).searchParams;
+ if(params.get('mode')==='decision'){
+   if(!env.HIRO_DATA)return jsonResponse({error:'master_unavailable'},503);
+   try{
+     const [packets,tracker]=await Promise.all([listDecisionPackets(env.HIRO_DATA),Promise.all([listTrackerItems(env.HIRO_DATA,{view:'active',hideEnded:true,all:true}),listTrackerItems(env.HIRO_DATA,{view:'closed',all:true})]).then(([active,closed])=>[...active,...closed]).catch(()=>null)]);
+     const body=renderDecisionPage(packets,tracker,{lane:params.get('lane')??'all',view:params.get('view')??'decision'});
+     return new Response(body,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow, noarchive','Referrer-Policy':'no-referrer','X-Property-UI-Version':'purchase-decision-v1','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"}});
+   }catch{return jsonResponse({error:'decision_query_failed'},503)}
+ }
  if(params.get('mode')==='tracker'){
    if(!env.HIRO_DATA)return jsonResponse({error:'master_unavailable'},503);
    try{
