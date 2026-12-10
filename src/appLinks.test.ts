@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { appCategories, dashboardAppLinks } from './appLinks';
-test('real-estate launcher contains nine approved destinations', () => {
+test('real-estate launcher contains ten approved destinations', () => {
   const realEstate = dashboardAppLinks.filter(x => x.category === '不動産');
   expect(realEstate.map(x => x.url)).toEqual([
     'https://app.notion.com/p/41210562e58b815cabe2fcdc5db513d1',
@@ -12,9 +12,10 @@ test('real-estate launcher contains nine approved destinations', () => {
     'https://bukken-customer.pages.dev/',
     'https://estateboard.pages.dev/',
     'https://shinchiku-land-viewer.univcorp2.workers.dev/',
+    '/kanashin-ranking.html',
   ]);
   expect(new Set(realEstate.map(x=>x.id)).size).toBe(realEstate.length);
-  expect(realEstate.every(x => x.url.startsWith('https://') || x.url.startsWith('/tools/'))).toBe(true);
+  expect(realEstate.every(x => x.url.startsWith('https://') || x.url.startsWith('/tools/') || x.url === '/kanashin-ranking.html')).toBe(true);
   expect(appCategories).toContain('物販');
 });
 test('物販 launcher links the EC API/MCP map', () => {

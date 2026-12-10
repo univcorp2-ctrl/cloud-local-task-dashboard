@@ -32,5 +32,6 @@ export const dashboardAppLinks: DashboardAppLink[] = [
     url: '/tools/marriott/', description: '85k特典で泊まれるホテルを総合点・浮く金額・必要ポイント・ラウンジ/朝食で比較' },
   { id: 'ec-api-mcp-map', label: '物販API・MCP対応マップ', category: '物販',
     url: 'https://ec-api-mcp-map.pages.dev/', description: '世界の物販プラットフォームの公式API/MCP対応表とAPI登録手順' },
+  { id: 'kanashin-rankings-public', label: 'かながわ信金向け｜戸建て・一棟ランキング', category: '不動産', url: '/kanashin-ranking.html', description: '公開広告ベースの比較・暫定点。ログイン不要' },
 ];
 export const appCategories: DashboardAppLink['category'][] = ['SNS・Muse', 'Earn Lab', '不動産', '旅行・ポイント', '物販', '業務', 'その他'];
