@@ -3,7 +3,6 @@ import { appCategories, dashboardAppLinks } from './appLinks';
 test('real-estate launcher contains ten approved destinations', () => {
   const realEstate = dashboardAppLinks.filter(x => x.category === '不動産');
   expect(realEstate.map(x => x.url)).toEqual([
-    '/kanashin-ranking.html',
     'https://app.notion.com/p/41210562e58b815cabe2fcdc5db513d1',
     'https://app.notion.com/p/25c2ceb7d2d640f0aceefa790d9ee161',
     'https://drive.google.com/drive/folders/1sPPYbCMAtTQPk1rSye5PEsRjRxag68_b',
@@ -13,6 +12,7 @@ test('real-estate launcher contains ten approved destinations', () => {
     'https://bukken-customer.pages.dev/',
     'https://estateboard.pages.dev/',
     'https://shinchiku-land-viewer.univcorp2.workers.dev/',
+    '/kanashin-ranking.html',
   ]);
   expect(new Set(realEstate.map(x=>x.id)).size).toBe(realEstate.length);
   expect(realEstate.every(x => x.url.startsWith('https://') || x.url.startsWith('/tools/') || x.url === '/kanashin-ranking.html')).toBe(true);
