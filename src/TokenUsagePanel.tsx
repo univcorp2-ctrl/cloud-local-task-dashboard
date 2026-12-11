@@ -60,12 +60,13 @@ export default function TokenUsagePanel() {
       .sort((a, b) => (b.tokens[period] ?? 0) - (a.tokens[period] ?? 0));
     const others = source.filter(t => t.tokens[period] === null || t.tokens[period] === 0);
     const knownSum = known.reduce((sum, t) => sum + (t.tokens[period] ?? 0), 0);
-    const upstreamTotal = period === '30d' ? data?.total30d : null;
+    const upstreamTotal = period === '30d' && data?.period === '30d' ? data.total30d : null;
     const total = upstreamTotal !== null && upstreamTotal !== undefined && upstreamTotal >= knownSum
       ? upstreamTotal : knownSum;
     return { known, others, knownSum, total, unattributed: Math.max(0, total - knownSum) };
   }, [data, period]);
 
+  const observedTotal = data !== null && (breakdown.known.length > 0 || (period === '30d' && data.period === '30d' && data.total30d !== null)) ? breakdown.total : null;
   const leader = breakdown.known[0];
   const leaderShare = leader ? percent(leader.tokens[period] ?? 0, breakdown.total) : 0;
   const old = data !== null && (!Number.isFinite(Date.parse(data.generatedAt)) || Date.now() - Date.parse(data.generatedAt) > 3 * 86400000);
@@ -83,8 +84,8 @@ export default function TokenUsagePanel() {
       <div className="spend-leader"><span>最も消費している処理</span>
         <strong>{leader?.name || '計測なし'}</strong>
         <small>計測されたトークンの <b>{leader ? displayPercent(leaderShare) : '—'}</b> を使用</small></div>
-      <div className="spend-big"><span>集計された総トークン</span><strong>{fmt(breakdown.total)}</strong><small>{period}・連携済み処理に限る</small></div>
-      <div className="spend-coverage"><span>計測範囲</span><strong>{breakdown.known.length}<small> / {data?.monitoredTaskCount ?? '—'} 処理</small></strong><small>PC定期タスク全件との突合は未完了</small></div>
+      <div className="spend-big"><span>取得できた総トークン</span><strong>{fmt(observedTotal)}</strong><small>{period}の観測元内。全タスク・契約上限とは別</small></div>
+      <div className="spend-coverage"><span>計測範囲</span><strong>{breakdown.known.length}<small> / {data?.monitoredTaskCount ?? '—'} 処理</small></strong><small>未連携の実行元・通常チャットは含みません</small></div>
     </div>
     {error && <p role="alert" className="usage-error">{error}</p>}
     {!data && !error && <p className="usage-empty">計測結果を取得中…</p>}

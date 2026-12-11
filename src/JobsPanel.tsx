@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
+import { jobCategories, jobCategory, type JobCategory } from './jobCategories';
+import './automation-center.css';
 import { fmtJst, type ControlSnapshot, type JobItem, type UsageItem } from './controlState';
 
 const STATUS: Record<JobItem['status'], [string, string]> = {
   running: ['実行中', 'run'], success: ['成功', 'ok'], failed: ['失敗', 'ng'], paused: ['停止中', 'pause'], scheduled: ['待機', 'wait'], ended: ['終了', 'end'],
 };
 const PLATFORM: Record<string, string> = {
-  claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', muse: 'Muse', windows: 'Windows PC', github: 'GitHub', cloudflare: 'Cloudflare', other: 'その他',
+  dots: 'Dots', claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', muse: 'Muse', windows: 'Windows PC', github: 'GitHub', cloudflare: 'Cloudflare', other: 'その他',
 };
 const ago = (iso: string | null) => {
   if (!iso) return '';
@@ -33,7 +35,7 @@ function JobCard({ j }: { j: JobRow }) {
     <article className={`job s-${STATUS[j.status][1]}${j.enabled ? '' : ' off'}`}>
             <div className="job-main">
               <span className={`job-pill s-${STATUS[j.status][1]}`}>{STATUS[j.status][0]}</span>
-              <span className="job-plat">{PLATFORM[j.platform] ?? j.platform}</span>
+              <span className="job-plat">{PLATFORM[platformOf(j)] ?? j.platform}</span>
               <strong title={j.name}>{j.link ? <a href={j.link} target="_blank" rel="noopener noreferrer">{j.name}</a> : j.name}</strong>
             </div>
             <div className="job-meta">
@@ -52,53 +54,59 @@ function JobCard({ j }: { j: JobRow }) {
   );
 }
 
+const platformOf = (j: JobRow) => j.source === 'dots' || j.source.startsWith('dots:') ? 'dots' : j.platform;
+
 const order = (j: JobRow) => (j.status === 'running' ? 0 : j.status === 'failed' ? 1 : j.enabled ? 2 : 3);
 
 export default function JobsPanel({ data, connected, onConnect, compact = false }: { data: ControlSnapshot | null; connected: boolean; onConnect: () => void; compact?: boolean }) {
   const rows = useJobRows(data);
   const [filter, setFilter] = useState<'active' | 'all'>('active');
   const [platform, setPlatform] = useState('all');
+  const [category, setCategory] = useState<JobCategory | 'all'>('all');
+  const [query, setQuery] = useState('');
   const isActive = (j: JobRow) => (j.enabled && j.status !== 'ended') || j.status === 'running';
   const active = rows.filter(isActive);
   const running = rows.filter((j) => j.status === 'running');
   const failed = active.filter((j) => j.status === 'failed');
   const next = [...active].filter((j) => j.nextRunAt && Date.parse(j.nextRunAt) > Date.now()).sort((a, b) => Date.parse(a.nextRunAt!) - Date.parse(b.nextRunAt!));
-  const platforms = [...new Set(rows.map((j) => j.platform))];
-  const shown = rows.filter((j) => (filter === 'all' || isActive(j)) && (platform === 'all' || j.platform === platform))
+  const platforms = [...new Set(rows.map(platformOf))];
+  const shown = rows.filter((j) => (filter === 'all' || isActive(j)) && (platform === 'all' || platformOf(j) === platform)
+    && (category === 'all' || jobCategory(j.category, j.name) === category)
+    && j.name.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => order(a) - order(b) || (b.quotaPt ?? -1) - (a.quotaPt ?? -1) || (Date.parse(a.nextRunAt ?? '') || 9e15) - (Date.parse(b.nextRunAt ?? '') || 9e15));
-  const sections = platforms.slice().sort((a, b) => (a === 'claude' ? -1 : b === 'claude' ? 1 : a.localeCompare(b))).map((p) => [p, shown.filter((j) => j.platform === p)] as const).filter(([, v]) => v.length);
+  const sections = jobCategories.map(([id, label, color]) => ({ id, label, color, items: shown.filter(j => jobCategory(j.category, j.name) === id) })).filter(s => s.items.length);
+  const dotsSource = (data?.jobs ?? []).filter(r => r.source === 'dots' || r.source.startsWith('dots:'));
   const list = compact ? shown.filter((j) => j.status === 'running' || j.status === 'failed' || (j.quotaPt ?? 0) >= 1).slice(0, 8) : shown;
 
   return (
-    <section className="panel jobs-panel" aria-label="AIが動かしているタスク">
-      <div className="panel-heading"><div><span className="section-kicker">LIVE JOBS</span><h2>AIが動かしているタスク（Claude・PC・Codex ほか）</h2></div>
-        {!compact && <div className="jobs-filters">
-          <select value={filter} onChange={(e) => setFilter(e.target.value as 'active' | 'all')} aria-label="有効のみ"><option value="active">有効なものだけ</option><option value="all">停止・終了も表示</option></select>
+    <section className={compact ? "panel jobs-panel" : "panel jobs-panel automation-center"} aria-label="AIが動かしているタスク">
+      <div className="panel-heading"><div><span className="section-kicker">LIVE JOBS</span><h2>自動化タスクの一覧</h2></div>
+        {!compact && connected && <div className="jobs-filters">
+          <input type="search" aria-label="タスク名で検索" placeholder="タスク名で検索" value={query} onChange={e => setQuery(e.target.value)} />
+          <select aria-label="カテゴリー" value={category} onChange={e => setCategory(e.target.value as JobCategory | 'all')}><option value="all">全カテゴリー</option>{jobCategories.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+          <select value={filter} onChange={(e) => setFilter(e.target.value as 'active' | 'all')} aria-label="タスク状態"><option value="active">有効なものだけ</option><option value="all">停止・終了も表示</option></select>
           <select value={platform} onChange={(e) => setPlatform(e.target.value)} aria-label="実行環境"><option value="all">すべての実行環境</option>{platforms.map((p) => <option key={p} value={p}>{PLATFORM[p] ?? p}</option>)}</select>
         </div>}
         {compact && <a className="ov-more" href="#automation">全部見る →</a>}
       </div>
-      {!connected && <div className="ov-empty"><p>タスク名・実行履歴は認証後に表示されます（現在 {data?.jobCounts?.total ?? 0} 件稼働・失敗 {data?.jobCounts?.failed ?? 0} 件）。</p><button type="button" onClick={onConnect}>接続する</button></div>}
-      {connected && rows.length === 0 && <p className="ov-note">まだ報告がありません。Claude定期タスク一覧は3時間ごと、PCのタスクは30分ごとに自動送信されます。</p>}
+      {!connected && <div className="ov-empty"><p>タスク名・実行履歴は認証後に表示されます（現在 {data?.jobCounts?.total ?? '取得中'} 件を観測・失敗 {data?.jobCounts?.failed ?? '取得中'} 件）。</p><button type="button" onClick={onConnect}>接続する</button></div>}
+      {connected && rows.length === 0 && <p className="ov-note">まだ報告がありません。データ取得元が未接続、またはまだ実行ログがありません。</p>}
       {connected && rows.length > 0 && <>
         <div className="jobs-tiles">
           <div className="t-run"><span>いま実行中</span><strong>{running.length}</strong><small>{running.slice(0, 2).map((j) => j.name.slice(0, 18)).join('・') || '—'}</small></div>
-          <div><span>有効な定期・予約</span><strong>{active.length}</strong><small>{platforms.map((p) => `${PLATFORM[p] ?? p} ${active.filter((j) => j.platform === p).length}`).join(' · ')}</small></div>
+          <div><span>有効な定期・予約</span><strong>{active.length}</strong><small>{platforms.map((p) => `${PLATFORM[p] ?? p} ${active.filter((j) => platformOf(j) === p).length}`).join(' · ')}</small></div>
           <div className={failed.length ? 't-ng' : ''}><span>直近が失敗</span><strong>{failed.length}</strong><small>{failed.slice(0, 2).map((j) => j.name.slice(0, 18)).join('・') || 'なし'}</small></div>
           <div><span>次に動く</span><strong className="small">{next[0] ? fmtJst(next[0].nextRunAt, true) : '—'}</strong><small>{next[0]?.name.slice(0, 26) ?? ''}</small></div>
         </div>
         {compact ? <div className="jobs-list">{list.map((j) => <JobCard key={`${j.source}:${j.id}`} j={j} />)}
           {list.length === 0 && <p className="ov-note">実行中・失敗・消費の大きいタスクはありません。</p>}</div>
-        : sections.map(([plat, items]) => {
-          const hot = items.filter((j) => j.platform === 'claude' || j.status === 'running' || j.status === 'failed' || !j.enabled);
-          const calm = items.filter((j) => !hot.includes(j));
-          return <div className="jobs-section" key={plat}>
-            <h3>{PLATFORM[plat] ?? plat} <small>{items.length}件{items.filter((j) => j.status === 'failed').length ? `・失敗 ${items.filter((j) => j.status === 'failed').length}` : ''}</small></h3>
-            <div className="jobs-list">{hot.map((j) => <JobCard key={`${j.source}:${j.id}`} j={j} />)}</div>
-            {calm.length > 0 && <details className="jobs-calm"><summary>正常に動いている {calm.length} 件を表示</summary>
-              <div className="jobs-list">{calm.map((j) => <JobCard key={`${j.source}:${j.id}`} j={j} />)}</div></details>}
-          </div>;
-        })}
+        : sections.map(({ id, label, color, items }) => (
+          <section className="jobs-section" key={id} aria-label={label}>
+            <h3><span className="automation-dot" style={{ background: color }} aria-hidden="true" />{label} <small>{items.length}件</small></h3>
+            <div className="jobs-list">{items.map(job => <JobCard key={job.source + ":" + job.id} j={job} />)}</div>
+          </section>
+        ))}
+        {!compact && dotsSource.length === 0 && <p className="ov-note">Dotsの専用取得元が未接続です。ここに表示される件数は連携済みの実行元だけです。</p>}
         {!compact && shown.length === 0 && <p className="ov-note">表示できるタスクはありません。</p>}
         {!compact && <p className="ov-note">{(data?.jobs ?? []).map((r) => `${r.label}: ${fmtJst(r.observedAt, true)}取得（${ago(r.observedAt)}）`).join('　/　')}</p>}
       </>}

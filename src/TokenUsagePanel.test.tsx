@@ -65,3 +65,10 @@ test('collapses data older than three days and labels its actual date', async ()
   fireEvent.click(toggle);
   expect(screen.getByRole('region', { name: 'トークン使用率と全体比率' })).toBeInTheDocument();
 });
+
+test('marks an unavailable total as unobserved rather than zero', async () => {
+  const missing = { ...snapshot, total30d: null, tasks: [], monitoredTaskCount: 0 };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => missing }));
+  render(<TokenUsagePanel />);
+  expect((await screen.findAllByText('未取得')).length).toBeGreaterThan(0);
+});
