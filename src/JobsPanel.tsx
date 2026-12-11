@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import RentalOperations from './RentalOperations';
 import { jobCategories, jobCategory, type JobCategory } from './jobCategories';
 import './automation-center.css';
 import { fmtJst, type ControlSnapshot, type JobItem, type UsageItem } from './controlState';
@@ -15,17 +16,30 @@ const ago = (iso: string | null) => {
   return m < 60 ? `${m}分前` : m < 1440 ? `${Math.round(m / 60)}時間前` : `${Math.round(m / 1440)}日前`;
 };
 const dur = (s: number | null) => s === null ? '' : s < 60 ? `${s}秒` : `${Math.floor(s / 60)}分${s % 60 ? `${s % 60}秒` : ''}`;
-const norm = (v: string) => v.replace(/\s+/g, '').slice(0, 40);
+const norm = (v: string) => v.normalize('NFKC').trim().replace(/\s+/g, ' ');
 
-export type JobRow = JobItem & { source: string; sourceLabel: string; quotaPt: number | null; sharePct: number | null };
+export type JobRow = JobItem & { source: string; sourceLabel: string; quotaPt: number | null; sharePct: number | null; usage: {tokens:number; share:number|null; window:string; observedAt:string; quality:string}|null };
 
 export function useJobRows(data: ControlSnapshot | null): JobRow[] {
   return useMemo(() => {
-    const usage = new Map<string, UsageItem>();
-    for (const u of data?.usage ?? []) for (const it of u.items) if (it.kind === 'scheduled') usage.set(`${u.provider}:${norm(it.label)}`, it);
+    const usage = [...(data?.usage??[])].sort((a,b)=>Date.parse(b.observedAt)-Date.parse(a.observedAt));
     return (data?.jobs ?? []).flatMap((r) => r.items.map((j) => {
-      const hit = usage.get(`${j.platform}:${norm(j.name)}`);
-      return { ...j, source: r.source, sourceLabel: r.label, quotaPt: hit?.quotaPercent ?? null, sharePct: hit?.sharePercent ?? null };
+      const provider=r.source==='dots'||r.source.startsWith('dots:')?'dots':j.platform;
+      let hit:UsageItem|undefined;
+      let tokens:JobRow['usage']=null;
+      for(const u of usage.filter(u=>u.provider===provider)){
+        const items=u.items.filter(x=>x.kind==='scheduled');
+        const byId=items.filter(x=>x.key===j.id);
+        const byName=items.filter(x=>norm(x.label)===norm(j.name));
+        const item=byId.length===1?byId[0]:byName.length===1?byName[0]:undefined;
+        if(!item)continue;
+        hit??=item;
+        if(item.tokens!==null&&Number.isFinite(item.tokens)&&item.tokens>=0) {
+          const total=u.totalTokens; const share=total!==null&&total>0&&item.tokens<=total?100*item.tokens/total:null;
+          tokens={tokens:item.tokens,share,window:u.window,observedAt:u.observedAt,quality:item.quality??u.quality??'unknown'};break;
+        }
+      }
+      return { ...j, source: r.source, sourceLabel: r.label, quotaPt: hit?.quotaPercent ?? null, sharePct: hit?.sharePercent ?? null, usage:tokens };
     }));
   }, [data]);
 }
@@ -49,6 +63,7 @@ function JobCard({ j }: { j: JobRow }) {
               <div className="ov-bar"><span style={{ width: `${Math.min(100, (j.quotaPt ?? 0) * 2)}%` }} /></div>
               <em>週枠 {j.quotaPt ?? '—'}pt（{PLATFORM[j.platform]}全体の{j.sharePct ?? '—'}%・推定）</em>
             </div>}
+            <p className="job-note">{j.usage ? `トークン ${j.usage.tokens.toLocaleString('ja-JP')}（${j.usage.quality==='measured'?'実測':j.usage.quality==='estimated'?'推定':j.usage.quality==='self_reported'?'自己申告':'計測区分不明'}）｜同一取得範囲の比率 ${j.usage.share===null?'未計測':j.usage.share.toFixed(1)+'%'}｜${j.usage.window}・${fmtJst(j.usage.observedAt,true)}時点` : 'トークン数・全体比：未計測'}</p>
             {j.note && <p className="job-note">{j.note}</p>}
           </article>
   );
@@ -69,7 +84,7 @@ export default function JobsPanel({ data, connected, onConnect, compact = false 
   const running = rows.filter((j) => j.status === 'running');
   const failed = active.filter((j) => j.status === 'failed');
   const next = [...active].filter((j) => j.nextRunAt && Date.parse(j.nextRunAt) > Date.now()).sort((a, b) => Date.parse(a.nextRunAt!) - Date.parse(b.nextRunAt!));
-  const platforms = [...new Set(rows.map(platformOf))];
+  const platforms = [...new Set([...rows.map(platformOf), ...(!compact && connected ? ['dots'] : [])])];
   const shown = rows.filter((j) => (filter === 'all' || isActive(j)) && (platform === 'all' || platformOf(j) === platform)
     && (category === 'all' || jobCategory(j.category, j.name) === category)
     && j.name.toLowerCase().includes(query.trim().toLowerCase()))
@@ -90,6 +105,7 @@ export default function JobsPanel({ data, connected, onConnect, compact = false 
         {compact && <a className="ov-more" href="#automation">全部見る →</a>}
       </div>
       {!connected && <div className="ov-empty"><p>タスク名・実行履歴は認証後に表示されます（現在 {data?.jobCounts?.total ?? '取得中'} 件を観測・失敗 {data?.jobCounts?.failed ?? '取得中'} 件）。</p><button type="button" onClick={onConnect}>接続する</button></div>}
+      {connected && !compact && (category === 'all' || category === 'property') && (platform === 'all' || platform === 'dots') && <RentalOperations query={query} />}
       {connected && rows.length === 0 && <p className="ov-note">まだ報告がありません。データ取得元が未接続、またはまだ実行ログがありません。</p>}
       {connected && rows.length > 0 && <>
         <div className="jobs-tiles">
