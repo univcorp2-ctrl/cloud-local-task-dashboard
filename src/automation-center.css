@@ -18,3 +18,8 @@
  .automation-center .jobs-filters input {grid-column:1/-1;width:100%;box-sizing:border-box}
  .automation-center .job-main strong {flex-basis:100%}
 }
+.rental-ops details summary{cursor:pointer;line-height:1.55}
+.rental-ops details summary p{margin:.4rem 0;font-size:.86rem}
+.rental-ops .rental-detail{border-top:1px solid rgba(127,150,165,.3);margin-top:.65rem;padding-top:.4rem}
+.rental-ops .rental-detail p{font-size:.86rem;margin:.45rem 0}
+.rental-ops nav{display:flex;gap:.55rem;flex-wrap:wrap}
