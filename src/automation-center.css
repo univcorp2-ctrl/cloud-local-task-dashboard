@@ -1,0 +1,20 @@
+.automation-center {min-width:0;container-type:inline-size}
+.automation-center .panel-heading,.automation-center .jobs-filters {flex-wrap:wrap;gap:.55rem}
+.automation-center .jobs-filters input,.automation-center .jobs-filters select {min-height:44px;max-width:100%;font:inherit;padding:.5rem .6rem;border:1px solid #cbd5e1;border-radius:.65rem;background:#fff;color:#1e293b}
+.automation-center .automation-dot {display:inline-block;width:.65rem;height:.65rem;border-radius:50%;margin-inline-end:.5rem}
+.automation-center .jobs-list {display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem}
+.automation-center .job,.automation-center .job-main,.automation-center .job-meta,.automation-center .job-main strong,.automation-center .job-note {min-width:0;overflow-wrap:anywhere;white-space:normal}
+.automation-center .job-main {flex-wrap:wrap}
+.automation-center .jobs-tiles {grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:700px) {
+ .automation-center .jobs-list {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (min-width:860px) {
+ .automation-center .jobs-list {grid-template-columns:repeat(3,minmax(0,1fr))}
+ .automation-center .jobs-tiles {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (max-width:699px) {
+ .automation-center .jobs-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+ .automation-center .jobs-filters input {grid-column:1/-1;width:100%;box-sizing:border-box}
+ .automation-center .job-main strong {flex-basis:100%}
+}
