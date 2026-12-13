@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { authHeaders, useOwnerToken } from './controlState';
+import { authHeaders, useOwnerToken, type ControlSnapshot, type Kpi } from './controlState';
 import './progress.css';
 
 type Agent = { ai: string; sent7: number; rows7: number; lastAt: string | null };
@@ -11,6 +11,32 @@ type Progress = {
   agents: Agent[]; ballOurs: Contact[]; due: Contact[]; daily: Day[];
 };
 
+type MasterTask = { id: string; url: string; title: string; owner?: string; assignedAi?: string; executor?: string;
+  status?: string; executionStatus?: string; completed?: boolean; priorityClass?: string; order?: number | null;
+  deadline?: string | null; plannedDue?: string | null; nextAction?: string; lastEditedAt?: string | null };
+type MasterTasks = { generatedAt: string; truncated?: boolean; tasks: MasterTask[] };
+type PrivateRead<T> = { value: T | null; failed: boolean };
+const noData = <T,>(): PrivateRead<T> => ({value: null, failed: false});
+const timestamp = (s?: string | null) => {
+  const t=parseTime(s);
+  if(t===null)return '未確認';
+  return new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(t);
+};
+const taskDate=(value?:string|null)=>!value?'未設定':/^\d{4}-\d{2}-\d{2}$/.test(value)?value.replaceAll('-','/'):timestamp(value);
+const numberText=(v?:number|null,unit='')=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('ja-JP')+unit:'未確認';
+const rank=(value?:string)=>{const i='⓪①②③④⑤'.indexOf(value?.charAt(0)??'?');return i>=0?i:9;};
+function taskPriority(a:MasterTask,b:MasterTask){
+  return rank(a.priorityClass)-rank(b.priorityClass)||(a.order??Number.MAX_SAFE_INTEGER)-(b.order??Number.MAX_SAFE_INTEGER)
+    || (parseTime(a.deadline??a.plannedDue)??Infinity)-(parseTime(b.deadline??b.plannedDue)??Infinity);
+}
+async function readPrivate<T>(url:string,init:RequestInit,valid:(value:T)=>boolean):Promise<PrivateRead<T>>{
+  try{
+    const res=await fetch(url,init);
+    if(!res.ok)return {value:null,failed:true};
+    const value=await res.json() as T;
+    return valid(value)?{value,failed:false}:{value:null,failed:true};
+  }catch{return {value:null,failed:true};}
+}
 const AI_LABEL: Record<string, string> = { claude: 'Claude', muse: 'Muse', antigravity: 'Antigravity', codex: 'Codex', unknown: '記録なし' };
 const parseTime = (s?: string | null) => {
   if (!s) return null;
@@ -32,15 +58,29 @@ export default function ProgressPanel({ onConnect }: { onConnect: () => void }) 
   const [token] = useOwnerToken();
   const [data, setData] = useState<Progress | null>(null);
   const [error, setError] = useState('');
-  const load = useCallback(async () => {
+  const [tasks,setTasks]=useState(noData<MasterTasks>);
+  const [metrics,setMetrics]=useState(noData<ControlSnapshot>);
+  const load = useCallback(async (signal:AbortSignal) => {
+    const options:RequestInit={headers:authHeaders(),credentials:'same-origin',cache:'no-store',signal};
     try {
-      const r = await fetch('/api/progress', { headers: authHeaders(), credentials: 'same-origin', cache: 'no-store' });
+      const r = await fetch('/api/progress', options);
       const j = await r.json() as Progress & { error?: string };
-      if (!r.ok) { setError(j.error ?? `HTTP ${r.status}`); return; }
+      if(signal.aborted)return;
+      if (!r.ok) { setError(j.error ?? `HTTP ${r.status}`);setData(null);setTasks(noData<MasterTasks>());setMetrics(noData<ControlSnapshot>());return; }
       setError(''); setData(j);
-    } catch { setError('network_error'); }
+      const [taskRead,kpiRead]=await Promise.all([
+        readPrivate<MasterTasks>('/api/private-tasks',options,v=>Boolean(v&&Array.isArray(v.tasks))),
+        readPrivate<ControlSnapshot>('/api/state',options,v=>Boolean(v?.authenticated&&Array.isArray(v.kpis)))
+      ]);
+      if(!signal.aborted){setTasks(taskRead);setMetrics(kpiRead);}
+    } catch { if(!signal.aborted){setError('network_error');setData(null);setTasks(noData<MasterTasks>());setMetrics(noData<ControlSnapshot>());} }
   }, []);
-  useEffect(() => { void load(); const id = window.setInterval(() => void load(), 60_000); return () => window.clearInterval(id); }, [load, token]);
+  useEffect(() => {
+    const controller=new AbortController();
+    void load(controller.signal);
+    const id=window.setInterval(()=>void load(controller.signal),60_000);
+    return()=>{controller.abort();window.clearInterval(id);};
+  }, [load, token]);
 
   if (error === 'authentication_required' || error === 'invalid_token' || error === 'owner_token_required') {
     return <section className="pg-card"><p>進捗を見るには接続が必要です。</p><button type="button" className="pg-btn" onClick={onConnect}>接続する</button></section>;
@@ -54,8 +94,40 @@ export default function ProgressPanel({ onConnect }: { onConnect: () => void }) 
   const unknownShare = sent ? Math.round((Number(k.sentUnknownActor ?? 0) / sent) * 100) : 0;
   const maxDay = Math.max(1, ...data.daily.map((d) => Number(d.sent) + Number(d.replies)));
 
+  const dated=(tasks.value?.tasks??[]).filter(t=>!t.completed&&(t.deadline||t.plannedDue)).sort(taskPriority);
+  const records=metrics.value?.kpis??[];
+  const kdis=records.filter(m=>m.group?.toLowerCase()==='kdi');
+  const kpis=records.filter(m=>m.group?.toLowerCase()!=='kdi');
+  const renderMeasurement=(m:Kpi)=><li key={m.id}>
+    <span className="pg-name">{safeHref(m.link)?<a href={safeHref(m.link)!} target="_blank" rel="noreferrer">{m.label}</a>:m.label}</span>
+    <span className="pg-meta">目標 {numberText(m.target,m.unit)} ／ 実績 {numberText(m.actual,m.unit)} · 対象 {m.period||'未確認'} · 記録時点 {timestamp(m.updatedAt)} · {m.source||'出典未確認'}</span>
+  </li>;
   return (
     <div className="pg">
+      <section className="pg-card" id="pg-master-deadlines">
+        <h2>業務の締切・担当</h2>
+        <p className="pg-muted">マスタータスクDB · 取得 {timestamp(tasks.value?.generatedAt)} JST{tasks.value?.truncated?' · 一部取得':''}</p>
+        {tasks.failed?<p>業務締切を取得できません。未確認です。</p>:!tasks.value?<p>取得中…</p>:dated.length===0?<p>取得した未完了タスクに日付登録はありません。</p>:<>
+          <p className="pg-muted">日付あり {dated.length}件のうち上位{Math.min(dated.length,12)}件。優先区分・実行順位順。日付のないものは <a href="https://app.notion.com/p/5f61a18de1f84eac84ac355126311f8b" target="_blank" rel="noreferrer">マスター全件</a> で確認してください。</p>
+          <ul className="pg-list">{dated.slice(0,12).map(t=><li key={t.id}>
+            <span className="pg-name">{safeHref(t.url)?<a href={t.url} target="_blank" rel="noreferrer">{t.title}</a>:t.title}
+              {t.nextAction&&<small> · 次：{t.nextAction}</small>}</span>
+            <span className="pg-meta">{t.priorityClass||'優先区分未設定'} · 締切 {taskDate(t.deadline)} · 内部期日 {taskDate(t.plannedDue)} · 担当 {t.owner||'未設定'}{t.assignedAi?` ／ ${t.assignedAi}`:''}{t.executor?` ／ ${t.executor}`:''} · 状態 {t.status||'未確認'}{t.executionStatus&&t.executionStatus!==t.status?` ／ ${t.executionStatus}`:''}</span>
+          </li>)}</ul>
+        </>}
+      </section>
+
+      <section className="pg-card" id="pg-measurement">
+        <h2>KPI（成果）・KDI（行動）</h2>
+        <p className="pg-muted">登録指標の取得 {timestamp(metrics.value?.generatedAt)} JST。未確認は0と区別します。</p>
+        <h3>KPI</h3>
+        {kpis.length?<ul className="pg-list">{kpis.map(renderMeasurement)}</ul>:<p>目標・実績：{metrics.failed?'取得できず未確認':'登録指標なし／未確認'}</p>}
+        <h3>KDI</h3>
+        {kdis.length?<ul className="pg-list">{kdis.map(renderMeasurement)}</ul>:<p>登録KDIの目標・実績：{metrics.failed?'取得できず未確認':'未確認'}</p>}
+        <ul className="pg-list"><li><span className="pg-name">送信の記録（send_log）</span>
+          <span className="pg-meta">目標 未確認 ／ 実績 {numberText(k.sent,'件')} · 今日と過去7暦日（日本時間） · 集計 {timestamp(data.generatedAt)} JST</span>
+        </li></ul>
+      </section>
       <section className={`pg-card pg-alert ${data.ballOurs.length ? 'hot' : 'calm'}`} id="pg-ball">
         <div className="pg-alert-head">
           <h2>相手から返信あり・こちらが未返信</h2>
