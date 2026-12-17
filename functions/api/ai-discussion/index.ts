@@ -30,11 +30,16 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     const body = await readBody(request);
     if (!body) return err('invalid_body', 400);
     const now = new Date();
-    if (body.action === 'pair' || body.action === 'revoke') {
+    if (body.action === 'pair' || body.action === 'revoke' || body.action === 'register-device') {
       if (!validAgent(body.agent)) return err('invalid_agent', 400);
       if (body.action === 'revoke') {
         await db.prepare('DELETE FROM tcc_discussion_agents WHERE id=?').bind(body.agent).run();
         return jsonResponse({ ok: true });
+      }
+      if (body.action === 'register-device') {
+        if (typeof body.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(body.fingerprint)) return err('invalid_fingerprint', 400);
+        await db.prepare('INSERT INTO tcc_discussion_agents(id,token_hash) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET token_hash=excluded.token_hash,last_seen=NULL,last_reply=NULL WHERE tcc_discussion_agents.token_hash<>excluded.token_hash').bind(body.agent,body.fingerprint).run();
+        return jsonResponse({ ok: true, agent: body.agent }, 201);
       }
       const token = 'ad_' + crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
       await db.prepare('INSERT INTO tcc_discussion_agents(id,token_hash) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET token_hash=excluded.token_hash,last_seen=NULL,last_reply=NULL').bind(body.agent, await hashToken(token)).run();
