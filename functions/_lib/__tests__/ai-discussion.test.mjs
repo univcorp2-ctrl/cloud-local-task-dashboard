@@ -71,6 +71,16 @@ describe('task-bound AI discussion', () => {
     expect(discussions[0].turns.map(t=>t.reply)).toEqual(Array.from({length:8},(_,p)=>'answer '+p));
     expect(discussions[0].turns[0]).not.toHaveProperty('claim');
   });
+  it('enrolls a local device by SHA-256 only', async () => {
+    const {o,a}=setup();
+    const k='ad_'+'ab'.repeat(32);
+    const hash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k))).toString('hex');
+    const response=await o({action:'register-device',agent:'antigravity',fingerprint:hash});
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ok:true,agent:'antigravity'});
+    expect((await a(k,{action:'poll'})).status).toBe(200);
+    expect((await a('ad_'+hash,{action:'poll'})).status).toBe(403);
+  });
   it('revokes replaced credentials and stops new replies after cancellation',async()=>{
     const {o,a,pair,create}=setup();
     const old=await pair('muse');

@@ -36,6 +36,8 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
   const [event, setEvent] = useState('');
   const [secret, setSecret] = useState<{ id: Agent; token: string } | null>(null);
   const [pendingKey, setPendingKey] = useState<{ id: Agent; mode: 'pair' | 'revoke' } | null>(null);
+  const [device, setDevice] = useState<Agent>('antigravity');
+  const [fingerprint, setFingerprint] = useState('');
   const [pendingStop, setPendingStop] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const task = tasks.find(t => t.id === selected);
@@ -96,6 +98,15 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
     } catch { setEvent(errorText); }
     finally { setBusy(false); }
   }
+  async function enroll() {
+    if (!/^[a-f0-9]{64}$/.test(fingerprint) || busy) return;
+    setBusy(true); setEvent('');
+    try {
+      await post({action: 'register-device', agent: device, fingerprint});
+      setFingerprint(''); setEvent(labels[device] + ' のデバイスを登録しました。応答を確認するまで認証待ちです。');
+      await refresh();
+    } catch { setEvent(errorText); } finally { setBusy(false); }
+  }
   async function stop(id: string) {
     setBusy(true); setEvent(''); setPendingStop(null);
     try { await post({ action: 'stop', id }); await refresh(); setEvent('議論を停止しました。'); }
@@ -118,6 +129,12 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
     <details><summary>エージェント接続の管理</summary>
       <p>各AIへ渡す専用キーです。オーナー用のキーは渡さず、他のAIと使い回さないでください。</p>
       <div className="ai-debate-key-actions">{known.map(id => <div key={id}><b>{labels[id]}</b> <button className="th-btn" type="button" disabled={busy} onClick={() => setPendingKey({id, mode:'pair'})}>{connections.find(c => c.id === id)?.configured ? 'キーを再発行' : '接続キー発行'}</button>{connections.find(c => c.id === id)?.configured && <button className="th-btn" type="button" disabled={busy} onClick={() => setPendingKey({id, mode:'revoke'})}>無効化</button>}</div>)}</div>
+      <details><summary>Windowsなどのデバイスを登録（鍵を共有しない）</summary>
+        <label>登録するAI<select value={device} onChange={e => setDevice(e.target.value as Agent)}>{known.map(id => <option key={id} value={id}>{labels[id]}</option>)}</select></label>
+        <label>デバイスの公開フィンガープリント<input value={fingerprint} onChange={e => setFingerprint(e.target.value.trim())} maxLength={64} autoComplete="off" /></label>
+        <p>登録先のAIの既存キーが異なる場合、置き換わります。</p>
+        <button className="th-btn" type="button" onClick={() => void enroll()} disabled={busy || !/^[a-f0-9]{64}$/.test(fingerprint)}>デバイスを登録</button>
+      </details>
       {pendingKey && <p role="alert">{labels[pendingKey.id]} の旧キーがあれば無効になります。 <button className="th-btn" type="button" disabled={busy} onClick={() => void changeKey(pendingKey.id, pendingKey.mode)}>続行</button> <button className="th-btn" type="button" onClick={() => setPendingKey(null)}>戻る</button></p>}
       {secret && <div><label>{labels[secret.id]} 専用キー（この表示限り）<input readOnly value={secret.token} autoComplete="off" /></label><button className="th-btn" type="button" onClick={() => setSecret(null)}>閉じる</button></div>}
     </details>
