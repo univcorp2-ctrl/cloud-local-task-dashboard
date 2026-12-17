@@ -1,0 +1,18 @@
+{
+  "id": "tcc-ai-discussion",
+  "title": "TCC｜タスク別AI議論",
+  "priority": "高",
+  "confidence": "実装・試験対象／実AI接続未検証",
+  "executionStatus": "4つの実AI接続は未検証",
+  "nextAction": "Muse・Antigravity・Claude Duet・Dotを個別に接続し、端末から本物の発言と順序を検証",
+  "lastActionResult": "タスクから議論を開始、個別認証・発言履歴・接続状態・停止機能を実装",
+  "inspectedAt": "2026-12-17T03:19:00Z",
+  "phase": "検証",
+  "links": [
+    {
+      "label": "AI議論",
+      "url": "https://cloud-local-task-dashboard.pages.dev/#discuss"
+    }
+  ],
+  "progressPercent": 65
+}

@@ -292,6 +292,7 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
         <span className="th-status">{t.status.replace(/^[^\p{L}\p{N}]+/u, '') || '未設定'}</span>
         <small className="th-ago">{ago(t.lastEditedAt)}</small>
         <button type="button" className="th-edit" onClick={() => setEditing(editing === t.id ? null : t.id)}>✏️ 進捗・指示</button>
+        <a className="th-edit" href={'#discuss?task=' + encodeURIComponent(t.id)}>AI議論</a>
       </div>
       {editing === t.id && <Editor dueLabel="予定日（Notionの期日）" busy={busy === t.id} initial={{ nextAction: t.nextAction, due: jstDate(t.plannedDue === undefined ? t.due : t.plannedDue), rawDue: t.plannedDue === undefined ? t.due : t.plannedDue, instruction: '' }} onCancel={() => setEditing(null)} onSave={(e, snap) => void saveTask(t, e, snap)} />}
     </div>;

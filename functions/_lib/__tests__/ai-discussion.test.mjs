@@ -1,0 +1,84 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { describe, it, expect } from 'vitest';
+import { onRequest as owner } from '../../api/ai-discussion/index';
+import { onRequest as agent } from '../../api/ai-discussion/agent';
+const origin = 'https://dashboard.example';
+const token = 'local-owner-test-only-not-a-secret';
+const privateEnv = { TCC_ACCESS_TOKEN: token, TCC_AGENT_TOKEN: 'local-base-agent-test-not-secret' };
+function db() {
+  const sql = new DatabaseSync(':memory:');
+  sql.exec(readFileSync(new URL('../../../migrations/hiro-data/20261217_ai_discussion.sql', import.meta.url),'utf8'));
+  function prepare(query) {
+    function stmt(values) {
+      const q = sql.prepare(query);
+      return { bind: (...args) => stmt(args), async first(){return q.get(...values) ?? null;}, async all(){return {results:q.all(...values)};}, async run(){return {meta:{changes:Number(q.run(...values).changes)}};} };
+    }
+    return stmt([]);
+  }
+  return { prepare, async batch(items) {sql.exec('BEGIN');try{const out=[];for(const s of items)out.push(await s.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}} };
+}
+const req = (path, key, payload, from = origin) => new Request(origin + path, {
+  method:payload ? 'POST':'GET', headers:{...(key && { Authorization:'Bearer '+key }), ...(payload && { 'Content-Type':'application/json', Origin:from })},
+  body:payload && JSON.stringify(payload),
+});
+const ownerPath='/api/ai-discussion';
+const agentPath=ownerPath+'/agent';
+function setup() {
+  const env = { ...privateEnv, HIRO_DATA: db() };
+  const o = (body, key=token, from=origin) => owner({env,request:req(ownerPath,key,body,from)});
+  const a = (key, body) => agent({env,request:req(agentPath,key,body)});
+  const pair = async id => (await (await o({action:'pair',agent:id})).json()).token;
+  const create = async (participants, rounds=1) => {
+    const id=crypto.randomUUID();
+    const response=await o({action:'start',id,taskId:crypto.randomUUID(),title:'SAMPLE TASK',brief:'Fictional comparison',participants,rounds,reviewed:true});
+    expect(response.status).toBe(201);
+    return id;
+  };
+  return {o,a,pair,create};
+}
+describe('task-bound AI discussion', () => {
+  it('rejects anonymous/public state credentials, foreign origins, and owner tokens at the agent endpoint', async () => {
+    const {o,a} = setup();
+    expect((await o(undefined,'')).status).toBe(401);
+    expect((await o(undefined,privateEnv.TCC_AGENT_TOKEN)).status).toBe(403);
+    expect((await o({action:'pair',agent:'dot'},token,'https://foreign.example')).status).toBe(403);
+    expect((await a(token,{action:'poll'})).status).toBe(401);
+    expect((await o({action:'pair',agent:'made-up'})).status).toBe(400);
+  });
+  it('exchanges two rounds through four scoped clients, records an ordered history, and handles retried replies', async () => {
+    const {o,a,pair,create}=setup();
+    const order=['muse','antigravity','claude-duet','dot'];
+    const keys={};
+    for(const name of order) keys[name]=await pair(name);
+    const id=await create([...order].reverse(),2);
+    expect((await (await a(keys.dot,{action:'poll'})).json()).job).toBeNull();
+    for(let p=0;p<8;p++){
+      const name=order[p%4];
+      const k=keys[name];
+      const job=(await (await a(k,{action:'poll'})).json()).job;
+      expect(job).toMatchObject({discussion_id:id,position:p,previous:Array(p).fill(expect.any(Object))});
+      if(p) expect(job.previous[p-1].reply).toBe('answer '+(p-1));
+      expect((await (await a(k,{action:'poll'})).json()).job).toBeNull();
+      const body={action:'reply',id,position:p,claim:job.claim,reply:'answer '+p,evidenceId:'synthetic-test-'+p};
+      expect((await a(keys[order[(p+1)%4]],body)).status).toBe(409);
+      expect((await a(k,body)).status).toBe(200);
+      expect((await a(k,body)).status).toBe(200);
+    }
+    const {agents,discussions}=await (await o()).json();
+    expect(agents.every(i=>i.lastSeen&&i.lastReply)).toBe(true);
+    expect(discussions[0].turns.map(t=>t.reply)).toEqual(Array.from({length:8},(_,p)=>'answer '+p));
+    expect(discussions[0].turns[0]).not.toHaveProperty('claim');
+  });
+  it('revokes replaced credentials and stops new replies after cancellation',async()=>{
+    const {o,a,pair,create}=setup();
+    const old=await pair('muse');
+    const fresh=await pair('muse');
+    expect((await a(old,{action:'poll'})).status).toBe(403);
+    const id=await create(['muse','dot']);
+    const job=(await (await a(fresh,{action:'poll'})).json()).job;
+    expect((await o({action:'stop',id})).status).toBe(200);
+    expect((await a(fresh,{action:'reply',id,position:0,claim:job.claim,reply:'late',evidenceId:'test'})).status).toBe(409);
+  });
+});
