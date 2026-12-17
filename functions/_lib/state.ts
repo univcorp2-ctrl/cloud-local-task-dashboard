@@ -63,7 +63,7 @@ export interface UsageRecord {
   provider: Provider; window: string; observedAt: string; updatedAt: string; source: string;
   totalTokens: number | null; quotaUsedPercent: number | null; basis: 'tokens' | 'percent'; items: UsageItem[]; actor: string;
 }
-export const JOB_PLATFORMS = ['claude', 'codex', 'antigravity', 'muse', 'windows', 'github', 'cloudflare', 'other'] as const;
+export const JOB_PLATFORMS = ['claude', 'codex', 'antigravity', 'dots', 'muse', 'windows', 'github', 'cloudflare', 'other'] as const;
 export const JOB_STATUSES = ['running', 'success', 'failed', 'paused', 'scheduled', 'ended'] as const;
 export interface JobItem {
   id: string; name: string; platform: typeof JOB_PLATFORMS[number]; schedule: string; scheduleLabel: string | null;
@@ -98,7 +98,7 @@ export function emptyState(): ControlState {
 
 export const JOBS_PREFIX = 'tcc:jobs:';
 /** Sources that are always read even if KV list() lags behind a first write. */
-const KNOWN_JOB_SOURCES = ['claude-cloud'];
+const KNOWN_JOB_SOURCES = ['claude-cloud', 'pc-bg-tasks', 'handoff-ledger'];
 
 export async function loadState(kv: KVLike): Promise<ControlState> {
   const raw = await kv.get(STATE_KEY);

@@ -1,0 +1,252 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import BackgroundAutomationPage from './BackgroundAutomationPage';
+import { buildBackgroundSummary } from './backgroundTasks';
+import type { ControlSnapshot } from './controlState';
+
+const sampleState: ControlSnapshot = {
+  ok: true,
+  generatedAt: '2026-12-17T02:45:00Z',
+  updatedAt: '2026-12-17T02:43:00Z',
+  quotas: [],
+  kpis: [],
+  metrics: [],
+  agents: [],
+  events: [],
+  authenticated: true,
+  scope: 'authenticated_control_state',
+  jobCounts: { total: 5, running: 0, failed: 1 },
+  jobs: [
+    {
+      source: 'claude-cloud',
+      label: 'Claude定期タスク',
+      observedAt: '2026-12-17T02:00:00Z',
+      updatedAt: '2026-12-17T02:00:00Z',
+      actor: 'claude-jobs-sync',
+      items: [
+        {
+          id: 'trig_top10',
+          name: '【見る①】物件ベスト10レポート',
+          platform: 'claude',
+          schedule: '47 7,12,17 * * *',
+          scheduleLabel: '7/12/17時47分',
+          enabled: true,
+          oneShot: false,
+          status: 'success',
+          lastRunAt: '2026-12-16T08:47:00Z',
+          lastFinishedAt: null,
+          nextRunAt: '2026-12-17T03:47:00Z',
+          durationSeconds: null,
+          model: 'sonnet',
+          runsPerWeek: 21,
+          category: '不動産',
+          note: null,
+          link: null,
+        },
+        {
+          id: 'trig_vision',
+          name: '毎朝のビジョン確認',
+          platform: 'claude',
+          schedule: '53 6 * * 0-5',
+          scheduleLabel: '毎日06:53（日月火水木金）',
+          enabled: true,
+          oneShot: false,
+          status: 'success',
+          lastRunAt: '2026-12-16T21:53:00Z',
+          lastFinishedAt: null,
+          nextRunAt: '2026-12-17T21:53:00Z',
+          durationSeconds: null,
+          model: 'sonnet',
+          runsPerWeek: 6,
+          category: 'レポート',
+          note: null,
+          link: null,
+        },
+        {
+          id: 'trig_retired',
+          name: '【攻め】代替投資・座組ハンター',
+          platform: 'claude',
+          schedule: '37 14 * * 0-5',
+          scheduleLabel: '毎日14:37（日月火水木金）',
+          enabled: true,
+          oneShot: false,
+          status: 'scheduled',
+          lastRunAt: '2026-12-16T05:37:00Z',
+          lastFinishedAt: null,
+          nextRunAt: '2026-12-17T05:37:00Z',
+          durationSeconds: null,
+          model: 'sonnet',
+          runsPerWeek: 6,
+          category: null,
+          note: null,
+          link: null,
+        },
+      ],
+    },
+    {
+      source: 'pc-bg-tasks',
+      label: 'PC裏方タスク（AGY / Codex）',
+      observedAt: '2026-12-17T02:43:00Z',
+      updatedAt: '2026-12-17T02:43:00Z',
+      actor: 'pc-bgtasks-push',
+      items: [
+        {
+          id: 'AGY-bukken-top10',
+          name: '物件ベスト10レポート',
+          platform: 'antigravity',
+          schedule: 'AGY-bukken-top10',
+          scheduleLabel: '毎日 07:47 / 12:47 / 17:47',
+          enabled: false,
+          oneShot: false,
+          status: 'paused',
+          lastRunAt: null,
+          lastFinishedAt: null,
+          nextRunAt: null,
+          durationSeconds: null,
+          model: null,
+          runsPerWeek: null,
+          category: 'antigravity',
+          note: 'win=AGY-bukken-top10｜state=Disabled｜res=267011｜Windows無効｜trig=trig_top10',
+          link: null,
+        },
+        {
+          id: 'AGY-nishinari-hunter',
+          name: '西成さん向け物件探し',
+          platform: 'antigravity',
+          schedule: 'AGY-nishinari-hunter',
+          scheduleLabel: '日〜金 10:07（土休）',
+          enabled: true,
+          oneShot: false,
+          status: 'failed',
+          lastRunAt: '2026-12-17T01:07:07Z',
+          lastFinishedAt: null,
+          nextRunAt: '2026-12-18T01:07:07Z',
+          durationSeconds: null,
+          model: null,
+          runsPerWeek: null,
+          category: 'antigravity',
+          note: 'win=AGY-nishinari-hunter｜state=Ready｜res=3｜失敗(結果コード 3 / 0x3)',
+          link: null,
+        },
+        {
+          id: 'Codex-Queue-Runner',
+          name: 'Codex-Queue-Runner',
+          platform: 'codex',
+          schedule: 'Codex-Queue-Runner',
+          scheduleLabel: '1時間ごと',
+          enabled: true,
+          oneShot: false,
+          status: 'success',
+          lastRunAt: '2026-12-17T02:35:00Z',
+          lastFinishedAt: null,
+          nextRunAt: '2026-12-17T03:35:00Z',
+          durationSeconds: null,
+          model: null,
+          runsPerWeek: null,
+          category: 'codex',
+          note: 'win=Codex-Queue-Runner｜state=Ready｜res=0｜成功(0)',
+          link: null,
+        },
+      ],
+    },
+    {
+      source: 'handoff-ledger',
+      label: '引き継ぎ台帳（HANDOFF_LEDGER）',
+      observedAt: '2026-12-17T02:43:00Z',
+      updatedAt: '2026-12-17T02:43:00Z',
+      actor: 'pc-bgtasks-push',
+      items: [
+        {
+          id: 'ledger:AGY-bukken-top10',
+          name: '物件ベスト10レポート',
+          platform: 'antigravity',
+          schedule: 'AGY-bukken-top10',
+          scheduleLabel: '毎日 07:47 / 12:47 / 17:47',
+          enabled: false,
+          oneShot: false,
+          status: 'ended',
+          lastRunAt: null,
+          lastFinishedAt: null,
+          nextRunAt: null,
+          durationSeconds: null,
+          model: null,
+          runsPerWeek: null,
+          category: 'Antigravity',
+          note: 'to=Antigravity｜win=AGY-bukken-top10｜cstate=稼働中｜check=未確認｜trig=trig_top10',
+          link: null,
+        },
+        {
+          id: 'ledger:AGY-nishinari-hunter',
+          name: '西成さん向け物件探し',
+          platform: 'antigravity',
+          schedule: 'AGY-nishinari-hunter',
+          scheduleLabel: '日〜金 10:07（土休）',
+          enabled: false,
+          oneShot: false,
+          status: 'ended',
+          lastRunAt: null,
+          lastFinishedAt: null,
+          nextRunAt: null,
+          durationSeconds: null,
+          model: null,
+          runsPerWeek: null,
+          category: 'Antigravity',
+          note: 'to=Antigravity｜win=AGY-nishinari-hunter｜cstate=稼働中｜check=未確認',
+          link: null,
+        },
+        {
+          id: 'ledger:row-18',
+          name: '代替投資・座組ハンター',
+          platform: 'other',
+          schedule: 'なし',
+          scheduleLabel: null,
+          enabled: false,
+          oneShot: false,
+          status: 'ended',
+          lastRunAt: null,
+          lastFinishedAt: null,
+          nextRunAt: null,
+          durationSeconds: null,
+          model: null,
+          runsPerWeek: null,
+          category: '廃止',
+          note: 'to=廃止（90日計画）｜win=なし｜cstate=停止済み｜check=—',
+          link: null,
+        },
+      ],
+    },
+  ],
+};
+
+describe('BackgroundAutomationPage', () => {
+  it('reconciles ledger, Claude, and PC tasks into owner cards and red alerts', () => {
+    const summary = buildBackgroundSummary(sampleState);
+    expect(summary.counts.failed).toBe(1);
+    expect(summary.counts.handoff).toBe(1);
+    expect(summary.attentionRows.map((r) => r.name)).toContain('西成さん向け物件探し');
+    expect(summary.byOwner.claude.map((r) => r.name)).toContain('毎朝のビジョン確認');
+    expect(summary.byOwner.codex.map((r) => r.name)).toContain('Codex-Queue-Runner');
+    expect(summary.byOwner.retired.map((r) => r.name)).toContain('代替投資・座組ハンター');
+  });
+
+  it('renders red alert banner, AI-colored cards, and switches to table view', () => {
+    render(<BackgroundAutomationPage data={sampleState} connected={true} onConnect={vi.fn()} />);
+    expect(screen.getByText(/止まっている・失敗しているタスク 1件/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Claude 担当タスク')).toBeInTheDocument();
+    expect(screen.getByLabelText('Antigravity 担当タスク')).toBeInTheDocument();
+    expect(screen.getByLabelText('Codex 担当タスク')).toBeInTheDocument();
+    expect(screen.getByLabelText('Dots 担当タスク')).toBeInTheDocument();
+    expect(screen.getByLabelText('廃止 担当タスク')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '一覧表' }));
+    expect(screen.getByLabelText('全タスク一覧表')).toBeInTheDocument();
+    expect(screen.getByText('Codex-Queue-Runner')).toBeInTheDocument();
+  });
+
+  it('prompts authentication when not connected', () => {
+    const onConnect = vi.fn();
+    render(<BackgroundAutomationPage data={sampleState} connected={false} onConnect={onConnect} />);
+    fireEvent.click(screen.getByRole('button', { name: '接続して表示する' }));
+    expect(onConnect).toHaveBeenCalledTimes(1);
+  });
+});

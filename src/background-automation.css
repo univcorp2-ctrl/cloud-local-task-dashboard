@@ -1,0 +1,692 @@
+/* 裏方の自動化 稼働一覧 — iPhone 390px 最優先: 縦1列・文字16px以上・横スクロールなし */
+.bg-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #0f172a;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.bg-page *,
+.bg-page *::before,
+.bg-page *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.bg-auth-box {
+  background: #ffffff;
+  border: 2px solid #cbd5e1;
+  border-radius: 16px;
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.bg-auth-box h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.bg-auth-box p {
+  margin: 0;
+  font-size: 16px;
+  color: #334155;
+}
+
+.bg-primary-btn {
+  border: 0;
+  background: #1d4ed8;
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 800;
+  padding: 14px 20px;
+  border-radius: 12px;
+  cursor: pointer;
+  min-height: 48px;
+}
+
+/* 1. 一番上：止まっている・失敗しているもの（赤） */
+.bg-alert-banner {
+  border-radius: 16px;
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+}
+
+.bg-alert-banner.has-issues {
+  background: #fef2f2;
+  border: 3px solid #dc2626;
+  box-shadow: 0 8px 24px rgba(220, 38, 38, 0.14);
+}
+
+.bg-alert-banner.all-clear {
+  background: #ecfdf5;
+  border: 2px solid #10b981;
+}
+
+.bg-alert-top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bg-alert-kicker {
+  display: inline-block;
+  font-size: 16px;
+  font-weight: 800;
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: 6px;
+}
+
+.bg-alert-banner.has-issues .bg-alert-kicker {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.bg-alert-banner.all-clear .bg-alert-kicker {
+  background: #059669;
+  color: #ffffff;
+}
+
+.bg-alert-banner h2 {
+  margin: 0;
+  font-size: 21px;
+  line-height: 1.35;
+  color: #7f1d1d;
+}
+
+.bg-alert-banner.all-clear h2 {
+  color: #065f46;
+}
+
+.bg-alert-nums {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bg-big-num {
+  display: grid;
+  justify-items: center;
+  padding: 10px 6px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #fecaca;
+  font-size: 16px;
+  font-weight: 700;
+  color: #475569;
+  text-align: center;
+}
+
+.bg-big-num strong {
+  font-size: 28px;
+  line-height: 1.1;
+  font-weight: 800;
+}
+
+.bg-big-num.ng strong { color: #dc2626; }
+.bg-big-num.stop strong { color: #b91c1c; }
+.bg-big-num.handoff strong { color: #b45309; }
+
+.bg-alert-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.bg-alert-list li {
+  background: #ffffff;
+  border: 1px solid #fca5a5;
+  border-left: 5px solid #dc2626;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 6px;
+}
+
+.bg-alert-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+}
+
+.bg-alert-row-head strong {
+  font-size: 17px;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+
+.bg-alert-owner {
+  font-size: 16px;
+  font-weight: 800;
+  color: #475569;
+  background: #f1f5f9;
+  padding: 2px 10px;
+  border-radius: 8px;
+}
+
+.bg-alert-row-meta {
+  margin: 0;
+  font-size: 16px;
+  color: #7f1d1d;
+  overflow-wrap: anywhere;
+}
+
+/* 2. 担当AI別の本数（iPhoneは縦1列） */
+.bg-owner-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.bg-owner-kpi {
+  text-align: left;
+  border: 1px solid #cbd5e1;
+  border-left: 6px solid #64748b;
+  border-radius: 14px;
+  background: #ffffff;
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  cursor: pointer;
+  min-height: 68px;
+}
+
+.bg-owner-kpi.selected {
+  box-shadow: 0 0 0 2px #0f172a;
+}
+
+.bg-owner-kpi-name {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.bg-owner-kpi-num {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  font-size: 28px;
+  line-height: 1.1;
+  color: #0f172a;
+}
+
+.bg-owner-kpi-num small {
+  font-size: 16px;
+  margin-left: 3px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.bg-owner-kpi-sub {
+  grid-column: 1;
+  font-size: 16px;
+  color: #334155;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* 3. 絞り込み・表示切り替え */
+.bg-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bg-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bg-filter-chips button,
+.bg-refresh-btn {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bg-filter-chips button.active {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+.bg-clear-chip {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border-color: #93c5fd !important;
+}
+
+.bg-view-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bg-view-toggle {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  background: #e2e8f0;
+  padding: 4px;
+  border-radius: 12px;
+  gap: 4px;
+}
+
+.bg-view-toggle button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #334155;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bg-view-toggle button.active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+}
+
+/* 4. AIごとの色分けカード */
+.bg-owner-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+.bg-ai-card {
+  background: #ffffff;
+  border: 2px solid #cbd5e1;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+}
+
+.bg-ai-card-head {
+  padding: 16px 18px;
+  border-bottom: 2px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bg-ai-card-head h3 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.bg-ai-card-head p {
+  margin: 4px 0 0;
+  font-size: 16px;
+  color: #334155;
+}
+
+.bg-ai-count {
+  flex: none;
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 800;
+  padding: 6px 14px;
+  border-radius: 999px;
+}
+
+.bg-ai-card-body {
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+}
+
+.bg-task-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.bg-task-item {
+  border: 1px solid #dbe4ee;
+  border-left: 5px solid #94a3b8;
+  border-radius: 14px;
+  padding: 14px;
+  background: #ffffff;
+  display: grid;
+  gap: 10px;
+}
+
+.bg-task-item.st-running { border-left-color: #10b981; }
+.bg-task-item.st-handoff { border-left-color: #f59e0b; background: #fffdf5; }
+.bg-task-item.st-failed { border-left-color: #dc2626; background: #fef2f2; border-color: #fca5a5; }
+.bg-task-item.st-stopped { border-left-color: #ef4444; background: #fffafa; }
+.owner-retired .bg-task-item.st-stopped { border-left-color: #94a3b8; background: #f8fafc; }
+
+.bg-task-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bg-task-name {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.35;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+
+.bg-task-code {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 16px;
+  color: #475569;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.bg-task-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.bg-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.bg-badge.st-running { background: #dcfce7; color: #166534; }
+.bg-badge.st-handoff { background: #fef3c7; color: #92400e; }
+.bg-badge.st-stopped { background: #fee2e2; color: #991b1b; }
+.bg-badge.st-failed { background: #dc2626; color: #ffffff; }
+
+.bg-owner-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.bg-task-dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.bg-task-dl > div {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  font-size: 16px;
+}
+
+.bg-task-dl dt {
+  font-weight: 700;
+  color: #475569;
+}
+
+.bg-task-dl dd {
+  margin: 0;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+
+.bg-task-dl dd.res-ok,
+td.res-ok { color: #047857; font-weight: 700; }
+.bg-task-dl dd.res-ng,
+td.res-ng { color: #dc2626; font-weight: 800; }
+.bg-task-dl dd.res-none,
+td.res-none { color: #475569; }
+
+.bg-task-sub {
+  margin: 0;
+  font-size: 16px;
+  color: #475569;
+  overflow-wrap: anywhere;
+}
+
+.bg-empty-note {
+  margin: 4px 0;
+  font-size: 16px;
+  color: #475569;
+}
+
+.bg-standby-box {
+  margin-top: 6px;
+  border: 1px dashed #94a3b8;
+  border-radius: 12px;
+  padding: 12px;
+  background: #f8fafc;
+}
+
+.bg-standby-box > summary {
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 700;
+  color: #334155;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+
+.bg-standby-box[open] > summary {
+  margin-bottom: 12px;
+}
+
+/* 4B. スマホ対応テーブル（390pxで横スクロールなし・縦積みカード表） */
+.bg-table-panel {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 16px;
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+}
+
+.bg-standby-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.bg-standby-check input {
+  width: 20px;
+  height: 20px;
+}
+
+.bg-responsive-table {
+  width: 100%;
+  min-width: 0;
+  border-collapse: collapse;
+}
+
+.bg-responsive-table thead {
+  display: none;
+}
+
+.bg-responsive-table tbody {
+  display: grid;
+  gap: 12px;
+}
+
+.bg-responsive-table tr {
+  display: grid;
+  gap: 6px;
+  border: 1px solid #dbe4ee;
+  border-radius: 12px;
+  padding: 12px;
+  background: #ffffff;
+}
+
+.bg-responsive-table tr.is-alert {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
+.bg-responsive-table td {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 8px;
+  padding: 2px 0;
+  border: 0;
+  font-size: 16px;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+
+.bg-responsive-table td::before {
+  content: attr(data-label);
+  font-weight: 700;
+  color: #475569;
+  font-size: 16px;
+}
+
+.bg-responsive-table td small {
+  display: block;
+  font-size: 16px;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.bg-empty-cell {
+  display: block !important;
+  text-align: center;
+  padding: 20px !important;
+  color: #475569 !important;
+}
+
+.bg-empty-cell::before {
+  content: none !important;
+}
+
+.bg-sources-foot {
+  padding: 8px 4px 20px;
+  font-size: 16px;
+  color: #475569;
+  overflow-wrap: anywhere;
+}
+
+.bg-sources-foot p {
+  margin: 0;
+}
+
+/* タブレット・PC（860px以上） */
+@media (min-width: 860px) {
+  .bg-alert-top {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .bg-owner-summary {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .bg-owner-kpi {
+    border-left: 1px solid #cbd5e1;
+    border-top: 5px solid #64748b;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 102px;
+  }
+
+  .bg-owner-kpi-num {
+    grid-row: auto;
+    grid-column: auto;
+  }
+
+  .bg-toolbar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .bg-task-head {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+
+  .bg-task-dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 20px;
+  }
+
+  .bg-responsive-table thead {
+    display: table-header-group;
+  }
+
+  .bg-responsive-table tbody {
+    display: table-row-group;
+  }
+
+  .bg-responsive-table tr {
+    display: table-row;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+  }
+
+  .bg-responsive-table th {
+    font-size: 15px;
+    padding: 12px 10px;
+    background: #f1f5f9;
+    color: #334155;
+    border-bottom: 2px solid #cbd5e1;
+  }
+
+  .bg-responsive-table td {
+    display: table-cell;
+    padding: 12px 10px;
+    border-bottom: 1px solid #e2e8f0;
+    vertical-align: top;
+    font-size: 16px;
+  }
+
+  .bg-responsive-table td::before {
+    content: none;
+  }
+}
+
+/* iPhone 390px で横スクロールを完全に防ぐ */
+@media (max-width: 560px) {
+  .bg-alert-banner,
+  .bg-ai-card-head,
+  .bg-ai-card-body {
+    padding: 14px;
+  }
+}

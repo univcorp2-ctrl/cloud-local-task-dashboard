@@ -23,7 +23,7 @@ export type JobRow = JobItem & { source: string; sourceLabel: string; quotaPt: n
 export function useJobRows(data: ControlSnapshot | null): JobRow[] {
   return useMemo(() => {
     const usage = [...(data?.usage??[])].sort((a,b)=>Date.parse(b.observedAt)-Date.parse(a.observedAt));
-    return (data?.jobs ?? []).flatMap((r) => r.items.map((j) => {
+    return (data?.jobs ?? []).filter((r) => r.source !== 'handoff-ledger').flatMap((r) => r.items.map((j) => {
       const provider=r.source==='dots'||r.source.startsWith('dots:')?'dots':j.platform;
       let hit:UsageItem|undefined;
       let tokens:JobRow['usage']=null;
@@ -96,6 +96,7 @@ export default function JobsPanel({ data, connected, onConnect, compact = false 
   return (
     <section className={compact ? "panel jobs-panel" : "panel jobs-panel automation-center"} aria-label="AIが動かしているタスク">
       <div className="panel-heading"><div><span className="section-kicker">LIVE JOBS</span><h2>自動化タスクの一覧</h2></div>
+        {!compact && <a className="ov-more" href="#background">🤖 裏方の自動化 稼働一覧（AI別カード）を見る →</a>}
         {!compact && connected && <div className="jobs-filters">
           <input type="search" aria-label="タスク名で検索" placeholder="タスク名で検索" value={query} onChange={e => setQuery(e.target.value)} />
           <select aria-label="カテゴリー" value={category} onChange={e => setCategory(e.target.value as JobCategory | 'all')}><option value="all">全カテゴリー</option>{jobCategories.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>

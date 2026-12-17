@@ -1,0 +1,65 @@
+import datetime as dt
+import tempfile
+import unittest
+from pathlib import Path
+
+import push_bg_tasks as pbt
+
+
+class PushBgTasksTests(unittest.TestCase):
+    def test_format_triggers_jst(self):
+        self.assertEqual(
+            pbt.format_triggers_jst([
+                {"kind": "Daily", "start": "2026-12-17T07:47:00+09:00", "rep": "", "dow": 0},
+                {"kind": "Daily", "start": "2026-12-17T12:47:00+09:00", "rep": "", "dow": 0},
+                {"kind": "Daily", "start": "2026-12-17T17:47:00+09:00", "rep": "", "dow": 0},
+            ]),
+            "毎日 07:47・12:47・17:47",
+        )
+        self.assertEqual(
+            pbt.format_triggers_jst([
+                {"kind": "Weekly", "start": "2026-12-17T08:41:00+09:00", "rep": "", "dow": 42},
+            ]),
+            "月水金 08:41",
+        )
+        self.assertEqual(
+            pbt.format_triggers_jst([
+                {"kind": "Time", "start": "2026-10-31T11:35:21+09:00", "rep": "PT1H", "dow": 0},
+            ]),
+            "1時間ごと",
+        )
+        self.assertEqual(
+            pbt.format_triggers_jst([{"kind": "Logon", "start": "", "rep": "", "dow": 0}]),
+            "ログオン時",
+        )
+
+    def test_classify_win_status(self):
+        self.assertEqual(pbt.classify_win_status("Ready", 0, "2026-12-17T01:00:00Z")[0], "success")
+        self.assertEqual(pbt.classify_win_status("Ready", 3, "2026-12-17T01:00:00Z")[0], "failed")
+        self.assertEqual(pbt.classify_win_status("Ready", 267011, None)[0], "scheduled")
+        self.assertEqual(pbt.classify_win_status("Disabled", 0, "2026-12-17T01:00:00Z")[0], "paused")
+        self.assertEqual(pbt.classify_win_status("Running", 267009, "2026-12-17T01:00:00Z")[0], "running")
+
+    def test_parse_handoff_ledger_aliases(self):
+        sample = """# 台帳
+| 物件ベスト10レポート（7:47/12:47/17:47） | Antigravity | AGY-bukken-best10 | 稼働中（引き継ぎ確認後に停止） | 未確認 |
+| Earn Lab 収集・実装・評価 | Antigravity（週1・月曜） | AGY-earnlab | 稼働中 | 未確認 |
+| Upwork受注フォロー | 廃止（Hiro指示 12/17） | なし | 停止済み | — |
+| テストDots | Dots | — | 稼働中 | 確認済み |
+"""
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "HANDOFF_LEDGER.md"
+            p.write_text(sample, encoding="utf-8")
+            rec = pbt.parse_handoff_ledger(p, dt.datetime(2026, 12, 17, 2, 0, tzinfo=dt.timezone.utc), {})
+            assert rec is not None
+            ids = [x["id"] for x in rec["items"]]
+            self.assertIn("ledger:AGY-bukken-top10", ids)
+            self.assertIn("ledger:AGY-earnlab-1-collect", ids)
+            self.assertIn("ledger:AGY-earnlab-2-build", ids)
+            self.assertIn("ledger:AGY-earnlab-3-evaluate", ids)
+            dots_row = [x for x in rec["items"] if x["category"] == "Dots"][0]
+            self.assertEqual(dots_row["platform"], "dots")
+
+
+if __name__ == "__main__":
+    unittest.main()

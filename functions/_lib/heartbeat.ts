@@ -26,6 +26,7 @@ export function evaluateHeartbeat(state: ControlState, now = Date.now()): Heartb
   const staleSources: string[] = [];
   let watched = 0;
   for (const rec of Object.values(state.jobs ?? {})) {
+    if (rec.source === 'handoff-ledger') continue;
     const observed = Date.parse(rec.observedAt);
     const sourceStale = !Number.isFinite(observed) || now - observed > SOURCE_STALE_HOURS * HOUR;
     if (sourceStale) { staleSources.push(rec.source); continue; }
