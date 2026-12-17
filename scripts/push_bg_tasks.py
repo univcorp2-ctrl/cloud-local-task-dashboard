@@ -246,6 +246,25 @@ def _owner_from_target(target: str) -> tuple[str, str]:
     return "other", t[:30] or "その他"
 
 
+def resolve_win_names(win_cell: str) -> list[str]:
+    cell = win_cell.strip()
+    if not cell or cell in ("なし", "—", "-"):
+        return []
+    if cell in LEDGER_TASK_ALIASES:
+        return LEDGER_TASK_ALIASES[cell]
+    if "earnlab" in cell.lower():
+        return LEDGER_TASK_ALIASES["AGY-earnlab"]
+    found = re.findall(r"(?:AGY|CodexTakeover|Codex)[A-Za-z0-9_-]+", cell)
+    if found:
+        out: list[str] = []
+        for f in found:
+            for mapped in LEDGER_TASK_ALIASES.get(f, [f]):
+                if mapped not in out:
+                    out.append(mapped)
+        return out
+    return [cell[:60]]
+
+
 def parse_handoff_ledger(path: Path, now: dt.datetime, tasks_meta: dict[str, dict]) -> dict | None:
     if not path.exists():
         return None
@@ -264,7 +283,7 @@ def parse_handoff_ledger(path: Path, now: dt.datetime, tasks_meta: dict[str, dic
             continue
         idx += 1
         platform, owner_cat = _owner_from_target(target)
-        resolved_wins = LEDGER_TASK_ALIASES.get(win_name, [win_name] if win_name not in ("", "なし", "—", "-") else [])
+        resolved_wins = resolve_win_names(win_name)
 
         if resolved_wins:
             for w in resolved_wins:
@@ -272,7 +291,13 @@ def parse_handoff_ledger(path: Path, now: dt.datetime, tasks_meta: dict[str, dic
                 trig = str(meta.get("claude_trigger") or "")
                 sched = str(meta.get("schedule_desc") or "")[:60] or None
                 display = str(meta.get("name") or claude_name)[:140]
-                note = f"to={target}｜win={w}｜cstate={claude_state}｜check={check_result}" + (f"｜trig={trig}" if trig else "")
+                # Keep machine-parsed fields (win, trig, to) first so 160-char cap never truncates them.
+                head = [f"win={w}", f"to={target[:32]}"]
+                if trig:
+                    head.append(f"trig={trig}")
+                head.append(f"cstate={claude_state[:24]}")
+                head.append(f"check={check_result[:40]}")
+                note = "｜".join(head)[:160]
                 items.append({
                     "id": f"ledger:{w}"[:80],
                     "name": display,
@@ -283,10 +308,10 @@ def parse_handoff_ledger(path: Path, now: dt.datetime, tasks_meta: dict[str, dic
                     "oneShot": False,
                     "status": "ended",
                     "category": owner_cat,
-                    "note": note[:160],
+                    "note": note,
                 })
         else:
-            note = f"to={target}｜win={win_name}｜cstate={claude_state}｜check={check_result}"
+            note = f"win=なし｜to={target[:32]}｜cstate={claude_state[:32]}｜check={check_result[:40]}"[:160]
             items.append({
                 "id": f"ledger:row-{idx:02d}",
                 "name": claude_name[:140],
@@ -297,7 +322,7 @@ def parse_handoff_ledger(path: Path, now: dt.datetime, tasks_meta: dict[str, dic
                 "oneShot": False,
                 "status": "ended",
                 "category": owner_cat,
-                "note": note[:160],
+                "note": note,
             })
     return {
         "source": "handoff-ledger",

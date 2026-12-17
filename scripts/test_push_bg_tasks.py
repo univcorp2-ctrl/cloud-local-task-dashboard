@@ -60,6 +60,16 @@ class PushBgTasksTests(unittest.TestCase):
             dots_row = [x for x in rec["items"] if x["category"] == "Dots"][0]
             self.assertEqual(dots_row["platform"], "dots")
 
+    def test_resolve_win_names_with_prose(self):
+        self.assertEqual(
+            pbt.resolve_win_names("AGY-earnlab-1-collect／2-build／3-evaluate"),
+            ["AGY-earnlab-1-collect", "AGY-earnlab-2-build", "AGY-earnlab-3-evaluate"],
+        )
+        self.assertEqual(
+            pbt.resolve_win_names("AGY-upwork-follow が登録されたまま（12/21 10:50に動く予定）"),
+            ["AGY-upwork-follow"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

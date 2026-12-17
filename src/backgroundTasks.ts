@@ -212,7 +212,9 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
     const winKey = (kv.win && kv.win !== 'なし' && kv.win !== '—' ? kv.win : RETIRED_WIN_HINTS[l.name]) || '';
 
     const pcTask = winKey ? pcById.get(winKey) : undefined;
-    const claudeTask = findClaudeMatch(claudeItems, consumedClaude, trigId, l.name);
+    const pcKv = parsePipeNote(pcTask?.note);
+    const resolvedTrig = trigId || pcKv.trig || '';
+    const claudeTask = findClaudeMatch(claudeItems, consumedClaude, resolvedTrig, l.name);
     if (pcTask) consumedPc.add(pcTask.id);
     if (claudeTask) consumedClaude.add(claudeTask.id);
 
