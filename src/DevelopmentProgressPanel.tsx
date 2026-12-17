@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { authHeaders, useOwnerToken } from './controlState';
 import './development-progress.css';
 import DashboardDirectory from './DashboardDirectory';
+import discussionDevelopment from './ai-discussion-development.json';
 import './development-priority.css';
 
 type Milestone = { id: string; label: string; weight: number; verified: boolean };
@@ -58,7 +59,7 @@ export default function DevelopmentProgressPanel() {
       if(!response.ok)throw Error('HTTP '+response.status);
       const body=await response.json() as ProgressCatalog;
       if(!body.coverage||!Array.isArray(body.publicProjects)||!Array.isArray(body.activeProjects)||body.coverage.public!==body.publicProjects.length)throw Error('Invalid coverage');
-      setData(body);setError('');
+      setData({...body, activeProjects: [...(body.activeProjects ?? []).filter(project => project.id !== discussionDevelopment.id), discussionDevelopment]});setError('');
     }catch{setError('開発進捗の検証済みデータを取得できません。サンプル進捗率は表示しません。');}
   },[]);
   useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),180000);return()=>window.clearInterval(timer);},[load]);

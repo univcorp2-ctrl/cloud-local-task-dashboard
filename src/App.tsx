@@ -16,6 +16,7 @@ import BackgroundAutomationPage from './BackgroundAutomationPage';
 import CaseBoard from './CaseBoard';
 import ProgressPanel from './ProgressPanel';
 import TaskHub from './TaskHub';
+import AiDiscussion from './AiDiscussion';
 import { useConnected } from './controlState';
 import type { ScheduledTask, TaskSnapshot, TaskStatus } from './types';
 
@@ -74,11 +75,12 @@ function TaskRow({ task }: { task: ScheduledTask }) {
   );
 }
 
-type Page = 'hub' | 'progress' | 'earn' | 'cases' | 'overview' | 'background' | 'automation' | 'work' | 'development';
-const pageFromHash = (hash: string): Page => hash === '#hub' || hash === '' || hash === '#' ? 'hub' : hash === '#progress' ? 'progress' : hash.startsWith('#earn') ? 'earn' : (hash === '#cases' || hash.startsWith('#cases/property/')) ? 'cases' : hash === '#my-tasks' ? 'work' : hash === '#background' ? 'background' : hash === '#automation' ? 'automation' : hash === '#development' ? 'development' : 'overview';
+type Page = 'hub' | 'progress' | 'earn' | 'cases' | 'overview' | 'background' | 'automation' | 'work' | 'development' | 'discuss';
+const pageFromHash = (hash: string): Page => hash === '#hub' || hash === '' || hash === '#' ? 'hub' : hash.split('?')[0] === '#discuss' ? 'discuss' : hash === '#progress' ? 'progress' : hash.startsWith('#earn') ? 'earn' : (hash === '#cases' || hash.startsWith('#cases/property/')) ? 'cases' : hash === '#my-tasks' ? 'work' : hash === '#background' ? 'background' : hash === '#automation' ? 'automation' : hash === '#development' ? 'development' : 'overview';
 const pageTitle: Record<Page, [string, string]> = {
   hub: ['タスク全体・進行中の物件', '誰が・何を・いつまでに。チェックで完了、✏️で進捗とAIへの指示。'],
   progress: ['進捗・フォロー', '返信の取りこぼし・今日のフォロー・AIごとの稼働を一画面で。'],
+  discuss: ['AI議論', 'タスクを選び、各AIの接続状況・発言・結論を確認。'],
   earn: ['稼ぐ・投資', '稼げやすい順。入金までの日数・自動化・将来性。'],
   cases: ['案件・タスク進捗', 'カテゴリー別・担当AI・停止理由・次の一手。'],
   overview: ['今日の全体像', '本人タスク・AI稼働・残量・KPI・開発進捗を一画面で。'],
@@ -146,6 +148,7 @@ export default function App() {
         <nav aria-label="メインナビゲーション">
           <a className={activePage === 'hub' ? 'active' : ''} href="#hub">🧭 <span>タスク全体（ここから）</span></a>
           <a className={activePage === 'progress' ? 'active' : ''} href="#progress">◉ <span>● 進捗・フォロー</span></a>
+          <a className={activePage === "discuss" ? "active" : ""} href="#discuss">💬 <span>AI議論</span></a>
           <a className={activePage === 'earn' ? 'active' : ''} href="#earn">¥ <span>★ 稼ぐ・投資</span></a>
           <a className={activePage === 'cases' ? 'active' : ''} href="#cases">▤ <span>◎ 案件・タスク管制</span></a>
           <a className={activePage === 'overview' ? 'active' : ''} href="#overview">◎ <span>⓪ 今日の全体像</span></a>
@@ -169,8 +172,9 @@ export default function App() {
           </div>}
           </div>
         </header>
-        {activePage === 'hub' ? <TaskHub onConnect={() => setConnectOpen(true)} /> : activePage === 'progress' ? <ProgressPanel onConnect={() => setConnectOpen(true)} /> : activePage === 'earn' ? <EarnPage onConnect={() => setConnectOpen(true)} /> : activePage === 'cases' ? <CaseBoard onConnect={() => setConnectOpen(true)} /> : activePage === 'overview' ? <OverviewPage onConnect={() => setConnectOpen(true)} /> : activePage === 'background' ? <BackgroundAutomationPage data={control.data ?? null} connected={connected} onConnect={() => setConnectOpen(true)} onRefresh={() => void control.reload()} /> : activePage === 'automation' ? <>
+        {activePage === 'hub' ? <TaskHub onConnect={() => setConnectOpen(true)} /> : activePage === 'discuss' ? <AiDiscussion onConnect={() => setConnectOpen(true)} /> : activePage === 'progress' ? <ProgressPanel onConnect={() => setConnectOpen(true)} /> : activePage === 'earn' ? <EarnPage onConnect={() => setConnectOpen(true)} /> : activePage === 'cases' ? <CaseBoard onConnect={() => setConnectOpen(true)} /> : activePage === 'overview' ? <OverviewPage onConnect={() => setConnectOpen(true)} /> : activePage === 'background' ? <BackgroundAutomationPage data={control.data ?? null} connected={connected} onConnect={() => setConnectOpen(true)} onRefresh={() => void control.reload()} /> : activePage === 'automation' ? <>
         <JobsPanel data={control.data ?? null} connected={connected} onConnect={() => setConnectOpen(true)} />
+        <p><a className="th-btn" href="#discuss">タスク別のAI議論を開く</a></p>
         <TokenUsagePanel />
         <details className="ops-expanded">
           <summary>☷ 旧インベントリ（10/20時点の固定データ・名前非表示）・リポジトリ一覧を開く <span>{totals.total} 件</span></summary>
@@ -224,6 +228,7 @@ export default function App() {
       <nav className="tabbar" aria-label="モバイルナビゲーション">
         <a className={activePage === 'hub' ? 'active' : ''} href="#hub"><span>🧭</span><span>タスク</span></a>
         <a className={activePage === 'progress' ? 'active' : ''} href="#progress"><span>◉</span><span>進捗</span></a>
+          <a className={activePage === "discuss" ? "active" : ""} href="#discuss">💬 <span>AI議論</span></a>
         <a className={activePage === 'earn' ? 'active' : ''} href="#earn"><span>¥</span><span>稼ぐ</span></a>
         <a className={activePage === 'cases' ? 'active' : ''} href="#cases"><span>▤</span><span>案件進捗</span></a>
         <a className={activePage === 'overview' ? 'active' : ''} href="#overview"><span>◎</span><span>全体像</span></a>
