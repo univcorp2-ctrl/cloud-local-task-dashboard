@@ -203,6 +203,10 @@ def collect_windows_tasks(now: dt.datetime, tasks_meta: dict[str, dict], raw_row
         note_parts = [f"win={task_name}", f"state={state}", f"res={result}", res_note]
         if claude_trig:
             note_parts.append(f"trig={claude_trig}")
+        if task_name == "AGY-handoff-monitor":
+            note_parts.append("fu=Codex-Queue-Runnerが24h監視")
+        elif task_name == "Codex-Queue-Runner":
+            note_parts.append("fu=AGY-handoff-monitorを24h監視")
         note = "｜".join(note_parts)[:160]
 
         is_standby = task_name.startswith("CodexTakeover-") and state == "Disabled"
@@ -279,6 +283,7 @@ def parse_handoff_ledger(path: Path, now: dt.datetime, tasks_meta: dict[str, dic
         if len(cells) < 5:
             continue
         claude_name, target, win_name, claude_state, check_result = cells[:5]
+        followup_owner = cells[5] if len(cells) >= 6 else ""
         if claude_name.startswith("---") or claude_name == "Claude側の定期タスク":
             continue
         idx += 1
@@ -291,12 +296,14 @@ def parse_handoff_ledger(path: Path, now: dt.datetime, tasks_meta: dict[str, dic
                 trig = str(meta.get("claude_trigger") or "")
                 sched = str(meta.get("schedule_desc") or "")[:60] or None
                 display = str(meta.get("name") or claude_name)[:140]
-                # Keep machine-parsed fields (win, trig, to) first so 160-char cap never truncates them.
-                head = [f"win={w}", f"to={target[:32]}"]
+                # Keep machine-parsed fields (win, trig, to, fu) first so 160-char cap never truncates them.
+                head = [f"win={w}", f"to={target[:24]}"]
                 if trig:
                     head.append(f"trig={trig}")
-                head.append(f"cstate={claude_state[:24]}")
-                head.append(f"check={check_result[:40]}")
+                if followup_owner and followup_owner != "—":
+                    head.append(f"fu={followup_owner[:44]}")
+                head.append(f"cstate={claude_state[:20]}")
+                head.append(f"check={check_result[:30]}")
                 note = "｜".join(head)[:160]
                 items.append({
                     "id": f"ledger:{w}"[:80],
@@ -311,7 +318,12 @@ def parse_handoff_ledger(path: Path, now: dt.datetime, tasks_meta: dict[str, dic
                     "note": note,
                 })
         else:
-            note = f"win=なし｜to={target[:32]}｜cstate={claude_state[:32]}｜check={check_result[:40]}"[:160]
+            head = ["win=なし", f"to={target[:24]}"]
+            if followup_owner and followup_owner != "—":
+                head.append(f"fu={followup_owner[:44]}")
+            head.append(f"cstate={claude_state[:24]}")
+            head.append(f"check={check_result[:30]}")
+            note = "｜".join(head)[:160]
             items.append({
                 "id": f"ledger:row-{idx:02d}",
                 "name": claude_name[:140],

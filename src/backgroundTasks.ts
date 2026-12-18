@@ -78,6 +78,7 @@ export interface BackgroundTaskRow {
   needsAttention: boolean;
   isStandby: boolean;
   winTaskName: string | null;
+  followupOwner: string | null;
   note: string | null;
 }
 
@@ -213,6 +214,8 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
 
     const pcTask = winKey ? pcById.get(winKey) : undefined;
     const pcKv = parsePipeNote(pcTask?.note);
+    const followupOwnerRaw = (kv.fu || pcKv.fu || '').trim();
+    const followupOwner = followupOwnerRaw && followupOwnerRaw !== '—' ? followupOwnerRaw : null;
     const resolvedTrig = trigId || pcKv.trig || '';
     const claudeTask = findClaudeMatch(claudeItems, consumedClaude, resolvedTrig, l.name);
     if (pcTask) consumedPc.add(pcTask.id);
@@ -308,6 +311,7 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
       needsAttention,
       isStandby: false,
       winTaskName: pcTask?.id ?? (winKey || null),
+      followupOwner,
       note: claudeTask?.note || null,
     });
   }
@@ -333,6 +337,7 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
       needsAttention: isFailed || isStopped,
       isStandby: false,
       winTaskName: null,
+      followupOwner: null,
       note: c.note,
     });
   }
@@ -346,6 +351,8 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
     const isStopped = !p.enabled && p.status !== 'running';
     const status: BgStatus = isFailed ? 'failed' : isStopped ? 'stopped' : 'running';
     const last = formatWinLastRun(p);
+    const pKv = parsePipeNote(p.note);
+    const pFu = (pKv.fu || '').trim();
     rows.push({
       id: `bg:pc:${p.id}`,
       name: p.name,
@@ -360,6 +367,7 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
       needsAttention: isFailed || (isStopped && !isStandby),
       isStandby,
       winTaskName: p.id,
+      followupOwner: pFu || null,
       note: null,
     });
   }
@@ -385,6 +393,7 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
         needsAttention: isFailed || isStopped,
         isStandby: false,
         winTaskName: null,
+        followupOwner: null,
         note: d.note,
       });
     }

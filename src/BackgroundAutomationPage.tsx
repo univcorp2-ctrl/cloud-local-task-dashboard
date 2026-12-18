@@ -54,6 +54,14 @@ function TaskItemCard({ row }: { row: BackgroundTaskRow }) {
           <dt>次回</dt>
           <dd>{row.nextRunText}</dd>
         </div>
+        {row.followupOwner && (
+          <div className="bg-task-dl-wide">
+            <dt>フォロー担当</dt>
+            <dd className={/再実行|代行|通知|スキップ/.test(row.followupOwner) ? 'fu-active' : 'fu-standby'}>
+              {row.followupOwner}
+            </dd>
+          </div>
+        )}
       </dl>
 
       {row.ownerNote && <p className="bg-task-sub">担当メモ: {row.ownerNote}</p>}
@@ -145,6 +153,7 @@ export default function BackgroundAutomationPage({
                 </div>
                 <p className="bg-alert-row-meta">
                   {row.statusDetail} ／ 前回: {row.lastRunText} ／ 時刻: {row.scheduleJst}
+                  {row.followupOwner ? ` ／ フォロー担当: ${row.followupOwner}` : ''}
                 </p>
               </li>
             ))}
@@ -307,6 +316,7 @@ export default function BackgroundAutomationPage({
                 <th>状態</th>
                 <th>前回の実行日時と成否</th>
                 <th>次回実行</th>
+                <th>フォロー担当</th>
               </tr>
             </thead>
             <tbody>
@@ -330,12 +340,15 @@ export default function BackgroundAutomationPage({
                     </td>
                     <td data-label="前回" className={`res-${row.lastRunOk}`}>{row.lastRunText}</td>
                     <td data-label="次回">{row.nextRunText}</td>
+                    <td data-label="フォロー担当" className={row.followupOwner && /再実行|代行|通知|スキップ/.test(row.followupOwner) ? 'fu-active' : ''}>
+                      {row.followupOwner || '—'}
+                    </td>
                   </tr>
                 );
               })}
               {visibleTableRows.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="bg-empty-cell">条件に一致するタスクはありません。</td>
+                  <td colSpan={7} className="bg-empty-cell">条件に一致するタスクはありません。</td>
                 </tr>
               )}
             </tbody>

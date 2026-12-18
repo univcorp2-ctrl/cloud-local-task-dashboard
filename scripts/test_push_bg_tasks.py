@@ -42,10 +42,11 @@ class PushBgTasksTests(unittest.TestCase):
 
     def test_parse_handoff_ledger_aliases(self):
         sample = """# 台帳
-| 物件ベスト10レポート（7:47/12:47/17:47） | Antigravity | AGY-bukken-best10 | 稼働中（引き継ぎ確認後に停止） | 未確認 |
-| Earn Lab 収集・実装・評価 | Antigravity（週1・月曜） | AGY-earnlab | 稼働中 | 未確認 |
-| Upwork受注フォロー | 廃止（Hiro指示 12/17） | なし | 停止済み | — |
-| テストDots | Dots | — | 稼働中 | 確認済み |
+列：Claude側の定期タスク｜引き継ぎ先｜Windowsタスク名｜Claude側の状態｜確認結果｜フォロー担当
+| 物件ベスト10レポート（7:47/12:47/17:47） | Antigravity | AGY-bukken-best10 | 稼働中（引き継ぎ確認後に停止） | 未確認 | AGY再実行OK（12/18 10:10） |
+| Earn Lab 収集・実装・評価 | Antigravity（週1・月曜） | AGY-earnlab | 稼働中 | 未確認 | 待機（AGY→Codex→Gemini） |
+| Upwork受注フォロー | 廃止（Hiro指示 12/17） | なし | 停止済み | — | — |
+| テストDots | Dots | — | 稼働中 | 確認済み | Codex代行OK |
 """
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "HANDOFF_LEDGER.md"
@@ -57,8 +58,11 @@ class PushBgTasksTests(unittest.TestCase):
             self.assertIn("ledger:AGY-earnlab-1-collect", ids)
             self.assertIn("ledger:AGY-earnlab-2-build", ids)
             self.assertIn("ledger:AGY-earnlab-3-evaluate", ids)
+            top10 = [x for x in rec["items"] if x["id"] == "ledger:AGY-bukken-top10"][0]
+            self.assertIn("fu=AGY再実行OK（12/18 10:10）", top10["note"])
             dots_row = [x for x in rec["items"] if x["category"] == "Dots"][0]
             self.assertEqual(dots_row["platform"], "dots")
+            self.assertIn("fu=Codex代行OK", dots_row["note"])
 
     def test_resolve_win_names_with_prose(self):
         self.assertEqual(

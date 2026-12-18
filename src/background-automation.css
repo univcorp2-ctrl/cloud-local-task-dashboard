@@ -446,7 +446,7 @@
 
 .bg-task-dl > div {
   display: grid;
-  grid-template-columns: 78px minmax(0, 1fr);
+  grid-template-columns: 104px minmax(0, 1fr);
   gap: 8px;
   align-items: baseline;
   font-size: 16px;
@@ -469,6 +469,9 @@ td.res-ok { color: #047857; font-weight: 700; }
 td.res-ng { color: #dc2626; font-weight: 800; }
 .bg-task-dl dd.res-none,
 td.res-none { color: #475569; }
+.bg-task-dl dd.fu-active,
+td.fu-active { color: #1d4ed8; font-weight: 800; }
+.bg-task-dl dd.fu-standby { color: #334155; }
 
 .bg-task-sub {
   margin: 0;
@@ -560,7 +563,7 @@ td.res-none { color: #475569; }
 
 .bg-responsive-table td {
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
+  grid-template-columns: 104px minmax(0, 1fr);
   gap: 8px;
   padding: 2px 0;
   border: 0;
@@ -644,6 +647,10 @@ td.res-none { color: #475569; }
   .bg-task-dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px 20px;
+  }
+
+  .bg-task-dl-wide {
+    grid-column: 1 / -1;
   }
 
   .bg-responsive-table thead {

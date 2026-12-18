@@ -195,22 +195,63 @@ def antigravity_endpoints() -> tuple[str, list[str]]:
         return "", []
 
 
+def antigravity_cli_quota(now: dt.datetime) -> dict | None:
+    """Fallback: read Antigravity CLI quota via C:\\AI-Agent\\agy_jobs\\check_quota.py --json."""
+    script = Path(r"C:\AI-Agent\agy_jobs\check_quota.py")
+    if not script.exists():
+        return None
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(script), "--json"],
+            capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        data = json.loads(proc.stdout) if proc.stdout.strip() else {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    ag = data.get("antigravity") or {}
+    if not ag.get("available"):
+        return None
+    windows = []
+    for label, key in (
+        ("Gemini 週枠", "gemini_weekly_rem"),
+        ("Gemini 5h枠", "gemini_5h_rem"),
+        ("Claude/GPT 週枠", "claude_gpt_weekly_rem"),
+        ("Claude/GPT 5h枠", "claude_gpt_5h_rem"),
+    ):
+        val = ag.get(key)
+        if isinstance(val, (int, float)):
+            windows.append({"kind": "model", "label": label, "remainingPercent": round(max(0.0, min(100.0, float(val))), 1)})
+    if not windows:
+        return None
+    return {
+        "provider": "antigravity",
+        "windows": windows,
+        "observedAt": now.isoformat(),
+        "source": "Antigravity CLI check_quota.py (local, read-only)",
+        "quality": "measured",
+        "staleAfterMinutes": 180,
+        "note": str(ag.get("summary") or "")[:120] or None,
+    }
+
+
 def antigravity_quota(now: dt.datetime) -> dict | None:
     csrf, ports = antigravity_endpoints()
-    if not csrf or not ports:
-        return None
-    meta = {"metadata": {"ideName": "antigravity", "extensionName": "antigravity", "locale": "en"}}
-    for port in ports:
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/GetUserStatus",
-                                     data=json.dumps(meta).encode(), method="POST",
-                                     headers={"Content-Type": "application/json", "x-codeium-csrf-token": csrf, "Connect-Protocol-Version": "1"})
-        try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-        except (urllib.error.URLError, TimeoutError, ValueError):
-            continue
-        return antigravity_windows(body, now)
-    return None
+    if csrf and ports:
+        meta = {"metadata": {"ideName": "antigravity", "extensionName": "antigravity", "locale": "en"}}
+        for port in ports:
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/GetUserStatus",
+                                         data=json.dumps(meta).encode(), method="POST",
+                                         headers={"Content-Type": "application/json", "x-codeium-csrf-token": csrf, "Connect-Protocol-Version": "1"})
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    body = json.loads(resp.read().decode("utf-8"))
+            except (urllib.error.URLError, TimeoutError, ValueError):
+                continue
+            res = antigravity_windows(body, now)
+            if res:
+                return res
+    return antigravity_cli_quota(now)
 
 
 def antigravity_windows(body: dict, now: dt.datetime) -> dict | None:

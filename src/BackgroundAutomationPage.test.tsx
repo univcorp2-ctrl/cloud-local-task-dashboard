@@ -191,7 +191,7 @@ const sampleState: ControlSnapshot = {
           model: null,
           runsPerWeek: null,
           category: 'Antigravity',
-          note: 'to=Antigravity｜win=AGY-nishinari-hunter｜cstate=稼働中｜check=未確認',
+          note: 'to=Antigravity｜win=AGY-nishinari-hunter｜fu=AGY再実行OK（12/18 10:10）｜cstate=稼働中｜check=未確認',
           link: null,
         },
         {
@@ -227,11 +227,14 @@ describe('BackgroundAutomationPage', () => {
     expect(summary.byOwner.claude.map((r) => r.name)).toContain('毎朝のビジョン確認');
     expect(summary.byOwner.codex.map((r) => r.name)).toContain('Codex-Queue-Runner');
     expect(summary.byOwner.retired.map((r) => r.name)).toContain('代替投資・座組ハンター');
+    const nishinari = summary.rows.find((r) => r.winTaskName === 'AGY-nishinari-hunter');
+    expect(nishinari?.followupOwner).toBe('AGY再実行OK（12/18 10:10）');
   });
 
   it('renders red alert banner, AI-colored cards, and switches to table view', () => {
     render(<BackgroundAutomationPage data={sampleState} connected={true} onConnect={vi.fn()} />);
     expect(screen.getByText(/止まっている・失敗しているタスク 1件/)).toBeInTheDocument();
+    expect(screen.getAllByText(/AGY再実行OK（12\/18 10:10）/).length).toBeGreaterThan(0);
     expect(screen.getByLabelText('Claude 担当タスク')).toBeInTheDocument();
     expect(screen.getByLabelText('Antigravity 担当タスク')).toBeInTheDocument();
     expect(screen.getByLabelText('Codex 担当タスク')).toBeInTheDocument();
@@ -240,6 +243,7 @@ describe('BackgroundAutomationPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '一覧表' }));
     expect(screen.getByLabelText('全タスク一覧表')).toBeInTheDocument();
+    expect(screen.getByText('フォロー担当')).toBeInTheDocument();
     expect(screen.getByText('Codex-Queue-Runner')).toBeInTheDocument();
   });
 
