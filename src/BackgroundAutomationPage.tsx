@@ -57,7 +57,7 @@ function TaskItemCard({ row }: { row: BackgroundTaskRow }) {
         {row.followupOwner && (
           <div className="bg-task-dl-wide">
             <dt>フォロー担当</dt>
-            <dd className={/再実行|代行|通知|スキップ/.test(row.followupOwner) ? 'fu-active' : 'fu-standby'}>
+            <dd className={/再実行|代行|通知|スキップ|Muse|Codex|Gemini|HOLD/i.test(row.followupOwner) ? 'fu-active' : 'fu-standby'}>
               {row.followupOwner}
             </dd>
           </div>
@@ -340,7 +340,7 @@ export default function BackgroundAutomationPage({
                     </td>
                     <td data-label="前回" className={`res-${row.lastRunOk}`}>{row.lastRunText}</td>
                     <td data-label="次回">{row.nextRunText}</td>
-                    <td data-label="フォロー担当" className={row.followupOwner && /再実行|代行|通知|スキップ/.test(row.followupOwner) ? 'fu-active' : ''}>
+                    <td data-label="フォロー担当" className={row.followupOwner && /再実行|代行|通知|スキップ|Muse|Codex|Gemini|HOLD/i.test(row.followupOwner) ? 'fu-active' : ''}>
                       {row.followupOwner || '—'}
                     </td>
                   </tr>
@@ -356,7 +356,32 @@ export default function BackgroundAutomationPage({
         </section>
       )}
 
-      {/* 5. データ取得元フッター */}
+      {/* 5. AI同士の連絡ボード（最新ログ） */}
+      {(() => {
+        const boardEvents = (data?.events ?? []).filter((ev) => ev.topic === 'ai-board').slice(0, 12);
+        return (
+          <section className="bg-board-panel" aria-label="AI同士の連絡ボード">
+            <header className="bg-board-head">
+              <h3>💬 AI同士の連絡ボード</h3>
+              <span className="bg-board-sub">書式：[AI名] ジョブ名｜状態｜1行メモ（予備：Slack #ai-agents）</span>
+            </header>
+            {boardEvents.length === 0 ? (
+              <p className="bg-empty-note">まだAI連絡ボードの投稿はありません（ジョブの開始・成功・失敗・フォロー依頼が1行ずつ記録されます）。</p>
+            ) : (
+              <ul className="bg-board-list">
+                {boardEvents.map((ev, i) => (
+                  <li key={`${ev.at}-${i}`} className={`bg-board-item kind-${ev.kind}`}>
+                    <time>{fmtJst(ev.at, true)}</time>
+                    <span>{ev.message}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })()}
+
+      {/* 6. データ取得元フッター */}
       <footer className="bg-sources-foot">
         <p>
           データ取得元：

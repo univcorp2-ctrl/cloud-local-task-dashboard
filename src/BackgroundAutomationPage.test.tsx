@@ -12,7 +12,15 @@ const sampleState: ControlSnapshot = {
   kpis: [],
   metrics: [],
   agents: [],
-  events: [],
+  events: [
+    {
+      at: '2026-12-18T01:09:00Z',
+      actor: 'Antigravity',
+      kind: 'success',
+      message: '[Antigravity] AGY-gut-briefing｜成功｜再実行exit=0',
+      topic: 'ai-board',
+    },
+  ],
   authenticated: true,
   scope: 'authenticated_control_state',
   jobCounts: { total: 5, running: 0, failed: 1 },
@@ -235,6 +243,8 @@ describe('BackgroundAutomationPage', () => {
     render(<BackgroundAutomationPage data={sampleState} connected={true} onConnect={vi.fn()} />);
     expect(screen.getByText(/止まっている・失敗しているタスク 1件/)).toBeInTheDocument();
     expect(screen.getAllByText(/AGY再実行OK（12\/18 10:10）/).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('AI同士の連絡ボード')).toBeInTheDocument();
+    expect(screen.getByText(/\[Antigravity\] AGY-gut-briefing｜成功｜再実行exit=0/)).toBeInTheDocument();
     expect(screen.getByLabelText('Claude 担当タスク')).toBeInTheDocument();
     expect(screen.getByLabelText('Antigravity 担当タスク')).toBeInTheDocument();
     expect(screen.getByLabelText('Codex 担当タスク')).toBeInTheDocument();

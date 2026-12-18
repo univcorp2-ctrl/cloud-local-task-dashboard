@@ -597,6 +597,62 @@ td.fu-active { color: #1d4ed8; font-weight: 800; }
   content: none !important;
 }
 
+/* 5. AI同士の連絡ボード */
+.bg-board-panel {
+  background: #ffffff;
+  border: 2px solid #cbd5e1;
+  border-radius: 16px;
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.bg-board-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bg-board-head h3 {
+  margin: 0;
+  font-size: 18px;
+  color: #0f172a;
+}
+
+.bg-board-sub {
+  font-size: 16px;
+  color: #475569;
+}
+
+.bg-board-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.bg-board-item {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border-left: 4px solid #3b82f6;
+  background: #f8fafc;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.bg-board-item.kind-success { border-left-color: #10b981; background: #ecfdf5; }
+.bg-board-item.kind-warning { border-left-color: #f59e0b; background: #fffbeb; }
+.bg-board-item.kind-error { border-left-color: #dc2626; background: #fef2f2; }
+
+.bg-board-item time {
+  font-size: 16px;
+  font-weight: 700;
+  color: #475569;
+}
+
 .bg-sources-foot {
   padding: 8px 4px 20px;
   font-size: 16px;
