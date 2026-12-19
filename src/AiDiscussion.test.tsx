@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import AiDiscussion from './AiDiscussion';
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const id='5d2f3c3d-08be-4dc6-b040-00277b110011';
 const agents=['muse','antigravity','claude-duet','dot'].map(id=>({id,configured:false,lastSeen:null,lastReply:null}));
 it('requires owner sign-in rather than fake results', async () => {
