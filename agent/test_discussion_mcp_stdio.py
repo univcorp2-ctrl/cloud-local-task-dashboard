@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 from urllib import error
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from discussion_mcp_stdio import BoardError, ENDPOINT, MAX_LINE, NoRedirect, respond, serve, upstream
 
 ID, CLAIM = "1" * 32, "2" * 32
@@ -91,6 +91,7 @@ class DiscussionMcp(unittest.TestCase):
             self.assertEqual(invoke("discussion_poll",{},upstream),(True,{"error":"agent_key_unavailable"}))
             make.assert_not_called()
         opener = Mock()
+        opener.open.return_value = MagicMock()
         opener.open.return_value.__enter__.return_value.read.return_value = ('{"agent":"dot","job":null,"leak":"'+KEY+'"}').encode()
         with patch.dict(os.environ,{"TCC_DISCUSSION_AGENT_KEY":KEY}), patch("discussion_mcp_stdio.request.build_opener",return_value=opener):
             failed,data = invoke("discussion_poll",{},upstream)
