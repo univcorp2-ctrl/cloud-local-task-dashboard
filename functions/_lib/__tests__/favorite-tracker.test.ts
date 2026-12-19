@@ -17,7 +17,7 @@ function mockTrackerDb(){
     {result:'buy_offer_pdf_sent',direction:'out',at:'2026-12-03T02:00:00Z',ref:'https://mail.google.com/mail/u/?authuser=fixture%40example.test#all/1a123456789abcde'},
     {result:'buy_offer_received_first',direction:'in',at:'2026-12-03T03:00:00Z',ref:'https://mail.google.com/mail/u/?authuser=fixture%40example.test#all/1a123456789abcdf'}]),
    t_signal:'green',t_grip:'gripped',t_inv:'available',t_doc:'received',t_offer:'negotiating',t_offer_price:650,t_floor:680,
-   t_price_note:'680万まで減額可と回答',t_rivals:0,t_rivals_note:'先行買付なし',t_deadline:'2026-12-20 17:00',t_deadline_note:'年内決済希望',
+   t_price_note:'680万まで減額可と回答',t_rivals:0,t_rivals_note:'先行買付なし',t_deadline:'2099-01-01T00:00:00Z',t_deadline_note:'年内決済希望',
    t_email_status:'sent',t_email_to:'info@tokyo.example',
    p_name:'羽村市双葉町 戸建',p_address:'東京都羽村市双葉町3',p_pref:'東京都',p_station:'東福生駅',p_walk:8,p_price:780,p_yield:12.5,p_built:1985,p_structure:'木造',p_genre:'戸建',p_status:'active',p_url:'https://suumo.jp/tokyo/1',p_score:78.5,
   },
