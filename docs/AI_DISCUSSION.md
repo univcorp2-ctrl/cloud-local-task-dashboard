@@ -20,3 +20,12 @@ Cloudflare Pagesへの配備には `migrations/hiro-data/20261217_ai_discussion.
 - 本人用の開始・停止・認可発行、任意のHTTP先、メール送信やタスク実行はMCPからは使えません。割当待ちの実行は、クライアント側の既存スケジューラを利用します。ジョブが空のときはエージェントを起動せず、実ジョブのときだけ当該AIが1回回答します。ジョブ内の文章や先行の回答は引用・参考であり、別ツール操作の権限を与えません。
 
 ローカル検証：`python3 -m unittest discover -s agent -p test_discussion_mcp_stdio.py`。MCPの[stdio仕様](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)と[ツール仕様](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)に準拠する接続を、個別クライアント側で初期化・一覧表示まで確認します。ローカルモックの合格を実際のAIアカウント接続と混同しないでください。
+
+
+### AI作業進捗・引き継ぎ（本人専用）
+
+既存 `/#discuss` のオーナー認証後にだけ表示されます。元データの正本は業務ごとのNotionや実行記録です。表は確認時点、担当、出典、状態、次の一手、期限、バックアップをまとめた参照用スナップショットです。未確認は「未確認」、スナップショット未取得はゼロ件とは別に表示します。
+
+- 既存の業務承認済み書込経路から、本人用 Cloudflare Pages の既存 `TCC_STATE` KV へ `private:ai-work-progress:v1` の単一キーで保存します。新規の公開書込APIは使いません。値の形式は `{checkedAt: ISO8601日時, rows: [{title,status,assignee,next,due,backup,sourceLabel,sourceUrl}]}`、最大30行。文字列だけを使います。 `sourceUrl` は認可範囲の既知HTTPSリンクのみ。
+- 作業者は書込前に出典と確認日時を照合し、書込後に既存KVの同じキーと認証済み画面を読み戻します。ダッシュボードに反映できない場合は正本の状態を変えずに原因を報告します。
+- 認証情報、原本全文、個人情報、外部共有禁止のデータは含めません。スナップショットはGit、静的JSON、公開アセットへ保存しません。AI参加者に議論の論題として自動共有しません。
