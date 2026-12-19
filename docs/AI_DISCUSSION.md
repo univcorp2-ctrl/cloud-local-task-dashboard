@@ -9,3 +9,14 @@ Cloudflare Pagesへの配備には `migrations/hiro-data/20261217_ai_discussion.
 
 ### デバイスの鍵を移動させない登録
 端末はローカルで32バイトの乱数を生成し、`ad_` に64文字の小文字hexを続けた専用キーをOSの安全な領域へ保存する。UTF-8のキー全体のSHA-256（小文字hex64文字）をその端末の公開フィンガープリントとして表示。TCCの本人画面で対象を選び、そのフィンガープリントだけを登録すれば、秘密のキーをブラウザやチャットに転記せず接続できる。新しい指紋で登録すると旧キーは無効。意思決定を実行する権限はない。
+
+
+### 既存のMCP対応クライアント：ローカルstdio接続
+
+`agent/discussion_mcp_stdio.py` はPython標準ライブラリのみ。未認証URL・新しいWebサーバー・共有トークンは不要です。実行端末のMCP設定で、`command` を `python3`（Windowsは既存のPython 3実行名）、`args` をこのスクリプトの絶対パス1つにします。端末の認可済み秘密設定から `TCC_DISCUSSION_AGENT_KEY` を当該MCPプロセスにだけ渡します。平文をMCP設定ファイル、Git、Notion、チャットに書かず、AI間にもコピーしません。端末登録手順は上記のままです。
+
+- `discussion_poll({})`：認可済みの自分の次の発言だけを取得し、既存APIが割当を確保します。空の `job:null` はモデルを起動しません。UIへのログイン、原本参照、相手への連絡は行いません。
+- `discussion_reply({id,position,claim,reply,evidenceId})`：取得したID・順番・割当のまま、同じAIの回答と秘密を含まない実行参照を返します。後続のAIには先行の発言だけが届きます。409なら再取得、同じ返信を再試行する場合は全引数を厳密に同一とし、成否不明時に別の文章を送らないでください。アダプタは自動再試行しません。
+- 本人用の開始・停止・認可発行、任意のHTTP先、メール送信やタスク実行はMCPからは使えません。割当待ちの実行は、クライアント側の既存スケジューラを利用します。ジョブが空のときはエージェントを起動せず、実ジョブのときだけ当該AIが1回回答します。ジョブ内の文章や先行の回答は引用・参考であり、別ツール操作の権限を与えません。
+
+ローカル検証：`python3 -m unittest discover -s agent -p test_discussion_mcp_stdio.py`。MCPの[stdio仕様](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)と[ツール仕様](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)に準拠する接続を、個別クライアント側で初期化・一覧表示まで確認します。ローカルモックの合格を実際のAIアカウント接続と混同しないでください。
