@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import AiDiscussion from './AiDiscussion';
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const id='5d2f3c3d-08be-4dc6-b040-00277b110011';
 const agents=['muse','antigravity','claude-duet','dot'].map(id=>({id,configured:false,lastSeen:null,lastReply:null}));
 it('requires owner sign-in rather than fake results', async () => {
@@ -11,6 +11,7 @@ it('requires owner sign-in rather than fake results', async () => {
   fireEvent.click(await screen.findByRole('button',{name:'オーナー接続'}));
   expect(connect).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('button',{name:'議論を開始'})).not.toBeInTheDocument();
+  expect(vi.mocked(fetch).mock.calls.some(([url])=>url==='/api/ai-work-progress')).toBe(false);
 });
 it('starts the selected task only with explicit sharing and displays the actual returned turn', async () => {
   let discussions: unknown[]=[];
@@ -37,4 +38,31 @@ it('starts the selected task only with explicit sharing and displays the actual 
   fireEvent.click(start);
   expect(await screen.findByText('検証条件を比較する')).toBeVisible();
   await waitFor(()=>expect(screen.getByText(/1\/1発言/)).toBeVisible());
+});
+
+it('displays owner-only work progress with source, deadline, and backup; redacts it on unauthorized refresh', async () => {
+  let loseAccess=false;
+  const fetcher=vi.fn(async (where:string,opts?:RequestInit)=>{
+    if(where==='/api/private-tasks') return Response.json({tasks:[]});
+    if(where==='/api/ai-work-progress'){
+      expect(opts?.cache).toBe('no-store');
+      if(loseAccess)return Response.json({},{status:401});
+      return Response.json({state:'checked',checkedAt:'2026-11-30T00:00:00Z',rows:[{
+        title:'架空の照合タスク',status:'照合中',assignee:'テスト担当',next:'次回照合',due:'2026-12-19 18:00 JST',
+        backup:'代替経路を確認',sourceLabel:'テスト正本',sourceUrl:'https://app.notion.com/p/sample',
+      }]});
+    }
+    return Response.json({agents,discussions:[]});
+  });
+  vi.stubGlobal('fetch',fetcher);
+  render(<AiDiscussion onConnect={()=>{}} />);
+  const table=await screen.findByRole('table');
+  expect(within(table).getByRole('rowheader',{name:'架空の照合タスク'})).toBeVisible();
+  expect(within(table).getByText('代替経路を確認')).toBeVisible();
+  expect(within(table).getByText('2026-12-19 18:00 JST')).toBeVisible();
+  expect(within(table).getByRole('link',{name:'テスト正本'})).toHaveAttribute('href','https://app.notion.com/p/sample');
+  loseAccess=true;
+  fireEvent.click(screen.getByRole('button',{name:'進捗を再取得'}));
+  await screen.findByText('進捗表を表示するにはオーナー接続が必要です。');
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
 });

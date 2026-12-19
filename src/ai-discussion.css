@@ -14,3 +14,12 @@
 .ai-debate-text { white-space:pre-wrap; overflow-wrap:anywhere; }
 .ai-debate summary { cursor:pointer; overflow-wrap:anywhere; }
 @media (max-width:500px) { .ai-debate { padding:.75rem; } .ai-debate-head { display:grid; justify-content:stretch; } .ai-debate button { min-height:40px; } }
+
+.ai-work-progress{border:1px solid var(--line,#d5e3e6);border-radius:12px;padding:12px;margin:10px 0}
+.ai-work-progress-bar{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.ai-work-progress-bar h3{margin:0}
+.ai-work-progress-scroll{max-width:100%;overflow-x:auto}
+.ai-work-progress-scroll table{width:100%;min-width:760px;border-collapse:collapse}
+.ai-work-progress-scroll th,.ai-work-progress-scroll td{padding:7px 9px;border-bottom:1px solid var(--line,#d5e3e6);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.ai-work-progress-scroll th:first-child{min-width:115px}
+.ai-work-progress-scroll td:nth-child(4),.ai-work-progress-scroll td:nth-child(6){min-width:145px}
