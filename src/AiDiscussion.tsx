@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { authHeaders, useOwnerToken } from './controlState';
+import AiWorkProgress from './AiWorkProgress';
 import './ai-discussion.css';
 
 const labels = { muse: 'Muse', antigravity: 'Antigravity', 'claude-duet': 'Claude Duet', dot: 'Dot' } as const;
@@ -122,6 +123,7 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
   return <section id="ai-discussion" className="panel ai-debate" aria-labelledby="ai-debate-title">
     <div className="ai-debate-head"><div><h2 id="ai-debate-title">AI議論</h2><p>タスクごとに提案・反証・レビュー・結論を時系列で確認できます。</p></div>
       <button className="th-btn" type="button" disabled={busy} onClick={() => void refresh()}>↻ 更新</button></div>
+    <AiWorkProgress ownerToken={ownerToken} />
     <ul className="ai-debate-agents" aria-label="各AIの実接続状況">{known.map(id => {
       const c = connections.find(it => it.id === id);
       return <li key={id}><strong>{labels[id]}</strong><span>{live(c?.lastSeen ?? null) ? '🟢 接続確認' : c?.lastSeen ? '🟡 最終接続から5分以上' : c?.configured ? '🟡 認証待ち' : '⚪ 未接続'}</span>{c?.lastReply && <small>最終発言 {stamp(c.lastReply)}</small>}</li>;
