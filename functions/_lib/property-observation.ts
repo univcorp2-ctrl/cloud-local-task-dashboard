@@ -57,3 +57,16 @@ export async function observe(db:D1Database,a:Doc){
  if(!actual||actual.row_hash!==resultHash)throw Error('observation_readback_conflict');
  return {...receipt(saved,false),lastSeen:actual.last_seen};
 }
+
+/** Compact exact heads for automation. No addresses, evidence bodies, contacts, or credentials. */
+export async function observationHeads(db:D1Database,a:Doc){
+ if(Object.keys(a).some(k=>k!=='recordKeys')||!Array.isArray(a.recordKeys)||a.recordKeys.length<1||a.recordKeys.length>20)throw Error('invalid_record_keys');
+ const keys=[...new Set(a.recordKeys.map(k=>token(k,180)))];
+ const ids=await Promise.all(keys.map(async key=>'aiobs:'+await sha(key)));
+ const found=await rows(db,'SELECT property_id,row_hash,last_seen,status FROM properties WHERE source=\'ai_observation\' AND property_id IN ('+ids.map(()=>'?').join(',')+')',ids);
+ const index=new Map(found.map(r=>[r.property_id,r]));
+ return {items:keys.map((recordKey,i)=>{
+  const row=index.get(ids[i]);
+  return {recordKey,exists:!!row,expectedRowHash:row?.row_hash??'',lastSeen:row?.last_seen??null,status:row?.status??null};
+ })};
+}
