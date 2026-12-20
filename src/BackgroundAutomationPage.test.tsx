@@ -304,7 +304,7 @@ it('separates verified Dots schedules, old Claude history, and expired work', ()
   expect(screen.queryByText(jobs[5].name)).not.toBeInTheDocument();
 });
 
-it('labels only the exact verified Muse job as Dots coverage and preserves Muse enabled state', () => {
+it('shows Dots read-only scope separately and retains the enabled Muse original', () => {
   const old = sampleState.jobs![0].items[0];
   const name = 'freee×ChatGPT 納税額削減の継続指示（1時間ごと）';
   const snapshot = {...sampleState, jobs:[{...sampleState.jobs![0], source:'muse', observedAt:'2026-12-20T01:55:00Z', items:[
@@ -312,10 +312,11 @@ it('labels only the exact verified Muse job as Dots coverage and preserves Muse 
     {...old, id:'unverified-other-muse', name:'別の作業', enabled:true, status:'running' as const},
   ]}]};
   const {byOwner} = buildBackgroundSummary(snapshot);
-  expect(byOwner.dots.find(r=>r.name===name)).toMatchObject({status:'covered',previousOwner:'muse',legacyStatus:expect.stringContaining('旧設定は有効'),nextRunText:'30分ごと（JST）'});
-  expect(byOwner.muse.map(r=>r.name)).toEqual(['別の作業']);
+  expect(byOwner.dots.find(r=>r.name.includes('読み取り専用'))).toMatchObject({status:'covered',nextRunText:'30分ごと（JST）'});
+  expect(byOwner.muse.find(r=>r.name===name)).toMatchObject({status:'running',owner:'muse'});
+  expect(byOwner.muse.map(r=>r.name)).toContain('別の作業');
   render(<BackgroundAutomationPage data={snapshot} connected onConnect={vi.fn()} />);
-  const card=screen.getByText(name);
+  const card=screen.getByText('Airly/freeeの差分確認（読み取り専用）');
   fireEvent.click(card);
-  expect(card.closest('details')).toHaveTextContent('旧Museの履歴：旧設定は有効');
+  expect(card.closest('details')).toHaveTextContent('Museの既存タスクは担当・設定とも維持');
 });

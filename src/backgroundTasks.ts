@@ -421,16 +421,13 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
           scope: 'Airlyの帳簿と関連メールの差分を読み取り点検。帳簿修正・申告・納付は対象外。',
         };
         rows.push({
-          id: 'bg:muse:' + d.id, name: d.name, owner: 'dots', ownerNote: null,
+          id: 'bg:dots:airly-readonly-review', name: 'Airly/freeeの差分確認（読み取り専用）', owner: 'dots', ownerNote: null,
           scheduleJst: coverage.schedule, status: 'covered',
-          statusDetail: 'Dotsの定期確認を確認済み。Museの実行停止や、Dotsが現在実行中であることを示しません。',
-          lastRunText: last.text, lastRunOk: last.ok, nextRunText: coverage.schedule,
+          statusDetail: 'Dotsは読み取り専用の別枠。Museの既存タスクは担当・設定とも維持しています。',
+          lastRunText: 'この画面ではDotsの実行履歴未取得', lastRunOk: 'none', nextRunText: coverage.schedule,
           needsAttention: false, isStandby: false, winTaskName: null, followupOwner: 'Dots', note: null,
-          previousOwner: 'muse',
-          legacyStatus: '旧設定は' + (d.enabled ? '有効' : '無効') + '（' + fmtJst(dr.observedAt, true) + 'の取得時点）' + (isFailed ? '・直近失敗' : ''),
-          legacySchedule: cleanSchedule(d.scheduleLabel || d.schedule), coverage,
+          coverage,
         });
-        continue;
       }
       rows.push({
         id: `bg:${dr.source}:${d.id}`,
