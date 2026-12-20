@@ -9,6 +9,7 @@ import {
   type BgStatus,
   type OwnerAi,
 } from './backgroundTasks';
+import BackgroundTokenShare from './BackgroundTokenShare';
 import './background-automation.css';
 
 type FilterMode = 'all' | 'attention' | 'running' | 'handoff';
@@ -21,22 +22,18 @@ function StatusBadge({ status }: { status: BgStatus }) {
 function TaskItemCard({ row }: { row: BackgroundTaskRow }) {
   const owner = OWNER_META[row.owner];
   return (
-    <article className={`bg-task-item st-${row.status}${row.needsAttention ? ' is-alert' : ''}`}>
-      <div className="bg-task-head">
-        <div className="bg-task-title-wrap">
-          <h4 className="bg-task-name">{row.name}</h4>
-          {row.winTaskName && row.winTaskName !== row.name && (
-            <span className="bg-task-code">{row.winTaskName}</span>
-          )}
-        </div>
+    <details className={`bg-task-item st-${row.status}${row.needsAttention ? ' is-alert' : ''}`}>
+      <summary className="bg-task-head">
+        <strong className="bg-task-name">{row.name}</strong>
         <div className="bg-task-badges">
           <StatusBadge status={row.status} />
           <span className="bg-owner-chip" style={{ background: owner.softBg, color: owner.color, borderColor: owner.border }}>
             {owner.label}
           </span>
         </div>
-      </div>
-
+      </summary>
+      <div className="bg-task-details">
+      {row.winTaskName && row.winTaskName !== row.name && <span className="bg-task-code">{row.winTaskName}</span>}
       <dl className="bg-task-dl">
         <div>
           <dt>実行時刻</dt>
@@ -66,7 +63,8 @@ function TaskItemCard({ row }: { row: BackgroundTaskRow }) {
 
       {row.ownerNote && <p className="bg-task-sub">担当メモ: {row.ownerNote}</p>}
       {row.note && <p className="bg-task-sub">{row.note}</p>}
-    </article>
+      </div>
+    </details>
   );
 }
 
@@ -108,7 +106,7 @@ export default function BackgroundAutomationPage({
         <div className="bg-auth-box">
           <h2>裏方の自動化 稼働一覧</h2>
           <p>
-            担当AI別（Claude／Antigravity／Codex／Dots／廃止）の定期タスク名と実行履歴は認証後に表示されます
+            担当AI別（Dots／Claude／Muse／Antigravity／Codex／廃止）の定期タスク名と実行履歴は認証後に表示されます
             （現在 {data?.jobCounts?.total ?? '—'} 件を監視・失敗 {data?.jobCounts?.failed ?? '—'} 件）。
           </p>
           <button type="button" className="bg-primary-btn" onClick={onConnect}>接続して表示する</button>
@@ -143,12 +141,13 @@ export default function BackgroundAutomationPage({
         </div>
 
         {summary.attentionRows.length > 0 && (
+          <details className="bg-alert-details"><summary>対象タスク {summary.attentionRows.length}件の詳細</summary>
           <ul className="bg-alert-list">
             {summary.attentionRows.map((row) => (
               <li key={row.id} className={`st-${row.status}`}>
                 <div className="bg-alert-row-head">
                   <StatusBadge status={row.status} />
-                  <span className="bg-alert-owner">{OWNER_META[row.owner].label}</span>
+                  <span className="bg-owner-chip" style={{ color: OWNER_META[row.owner].color, background: OWNER_META[row.owner].softBg }}>{OWNER_META[row.owner].label}</span>
                   <strong>{row.name}</strong>
                 </div>
                 <p className="bg-alert-row-meta">
@@ -157,12 +156,15 @@ export default function BackgroundAutomationPage({
                 </p>
               </li>
             ))}
-          </ul>
+          </ul></details>
         )}
       </section>
 
       {/* 2. 担当AI別の本数サマリー */}
-      <section className="bg-owner-summary" aria-label="担当AI別の本数">
+      <section className="bg-owner-overview" aria-label="担当AI別の本数">
+      <h2>担当AIで探す</h2>
+      <p className="bg-owner-intro"><strong>運用窓口：Dots</strong>。カードは記録上の実行担当です。引き継ぎ前のジョブは旧担当のまま表示します。</p>
+      <div className="bg-owner-summary">
         {OWNER_ORDER.map((ownerId) => {
           const meta = OWNER_META[ownerId];
           const allForOwner = summary.byOwner[ownerId];
@@ -172,24 +174,29 @@ export default function BackgroundAutomationPage({
           const handoffCount = primary.filter((r) => r.status === 'handoff').length;
           const issueCount = primary.filter((r) => r.needsAttention).length;
           const selected = ownerFilter === ownerId;
+          const unconnected = allForOwner.length === 0 && (ownerId === 'muse' || ownerId === 'dots') &&
+            !summary.sources.some(s => s.source === ownerId || s.source.startsWith(ownerId + ':'));
 
           return (
             <button
-              key={ownerId}
               type="button"
+              key={ownerId}
               className={`bg-owner-kpi${selected ? ' selected' : ''}`}
               style={{
                 borderLeftColor: meta.border,
                 borderTopColor: meta.border,
                 backgroundColor: selected ? meta.softBg : '#ffffff',
               }}
-              onClick={() => setOwnerFilter(selected ? 'all' : ownerId)}
+              onClick={() => {
+                setOwnerFilter(selected ? 'all' : ownerId);
+                document.getElementById('bg-task-list')?.scrollIntoView?.({ block: 'start' });
+              }}
               aria-pressed={selected}
             >
               <span className="bg-owner-kpi-name" style={{ color: meta.color }}>{meta.label}</span>
-              <strong className="bg-owner-kpi-num">{primary.length}<small>件</small></strong>
+              <strong className="bg-owner-kpi-num">{unconnected ? '—' : <>{primary.length}<small>件</small></>}</strong>
               <span className="bg-owner-kpi-sub">
-                {ownerId === 'retired'
+                {unconnected ? '実行データ未取得' : ownerId === 'retired'
                   ? `停止・廃止対象`
                   : [
                     `稼働 ${runningCount}`,
@@ -201,10 +208,12 @@ export default function BackgroundAutomationPage({
             </button>
           );
         })}
-      </section>
+      </div></section>
+
+      <BackgroundTokenShare />
 
       {/* 3. 絞り込み・表示切り替え */}
-      <section className="bg-toolbar" aria-label="絞り込みと表示切替">
+      <section id="bg-task-list" className="bg-toolbar" aria-label="絞り込みと表示切替">
         <div className="bg-filter-chips" role="group" aria-label="状態で絞り込み">
           {([
             ['all', `すべて (${summary.counts.total})`],
@@ -273,8 +282,9 @@ export default function BackgroundAutomationPage({
                 <div className="bg-ai-card-body">
                   {primary.length === 0 ? (
                     <p className="bg-empty-note">
-                      {ownerId === 'dots'
-                        ? 'まだ Dots 担当のタスクはありません（HANDOFF_LEDGER.md で引き継ぎ先を Dots にすると自動反映されます）。'
+                      {filter === 'all' && (ownerId === 'dots' || ownerId === 'muse') &&
+                        !summary.sources.some(s => s.source === ownerId || s.source.startsWith(ownerId + ':'))
+                        ? `${meta.label}の実行データは未取得です。担当なしを意味しません。`
                         : '該当するタスクはありません。'}
                     </p>
                   ) : (

@@ -5,6 +5,7 @@ import './styles.css';
 import './token-usage.css';
 import './operations.css';
 import './quota-gauges.css';
+import './device-accessibility.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
