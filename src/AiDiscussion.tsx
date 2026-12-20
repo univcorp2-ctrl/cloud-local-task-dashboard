@@ -12,7 +12,21 @@ type Task = { id: string; title: string; category?: string };
 const known = Object.keys(labels) as Agent[];
 const stamp = (v: string) => new Date(v).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
 const live = (v: string | null) => Boolean(v && Date.now() - Date.parse(v) < 5 * 60000);
-const state = (v: Discussion) => v.turns.every(t => t.reply) ? '完了' : v.stopped_at ? '停止' : Date.parse(v.expires_at) <= Date.now() ? '期限切れ' : '進行中';
+const state = (v: Discussion) => v.turns.length > 0 && v.turns.every(t => t.reply) ? '完了' : v.stopped_at ? '停止' : Date.parse(v.expires_at) <= Date.now() ? '期限切れ' : '進行中';
+const agentColors: Record<Agent, string> = { muse:'#0e7490', antigravity:'#1d4ed8', 'claude-duet':'#b45309', dot:'#6d28d9' };
+function DebateOutcome({ discussion }: { discussion: Discussion }) {
+  const done = state(discussion) === '完了';
+  const last = discussion.turns.at(-1);
+  const arrived = discussion.turns.filter(t => t.reply).length;
+  const decision = done && last?.reply && /結論|総括|最終判断|取りまとめ/.test(last.role) ? last : null;
+  const excerpt = decision?.reply?.trim().replace(/\s+/g, ' ') ?? '';
+  return <div className="ai-debate-outcome">
+    <strong>結論サマリー</strong>
+    {decision ? <><small>{labels[decision.agent]}の結論発言から抜粋。履歴に全文があります。</small><p>{excerpt.length > 240 ? excerpt.slice(0, 240) + '…' : excerpt}</p></> :
+      <p>{done ? '結論担当による最終発言の記録はありません。各AIの出力を確認できます。'
+        : 'まだ確定していません（' + arrived + '/' + discussion.turns.length + '件の応答・' + state(discussion) + '）。'}</p>}
+  </div>;
+}
 const errorText = '操作を確認できませんでした。再読み込みして状態を確認してください。';
 async function post(body: object) {
   const response = await fetch('/api/ai-discussion', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), credentials: 'same-origin', body: JSON.stringify(body) });
@@ -154,16 +168,32 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
     </form>
     {event && <p role="status">{event}</p>}
     <h3>議論の履歴</h3>
-    {(selected ? discussions.filter(d => d.task_id === selected) : discussions).map(d => <details key={d.id} open={expanded === d.id || undefined} onToggle={e => { if (e.currentTarget.open) setExpanded(d.id); else setExpanded(v => v === d.id ? null : v); }}>
-      <summary><strong>{d.title}</strong> · {state(d)} · {d.turns.filter(t => t.reply).length}/{d.turns.length}発言 · {stamp(d.created_at)}</summary>
+    {(selected ? discussions.filter(d => d.task_id === selected) : discussions).map(d => <article key={d.id} className="ai-debate-session">
+      <header><strong>{d.title}</strong><small>{state(d)} · {d.turns.filter(t => t.reply).length}/{d.turns.length}発言 · {stamp(d.created_at)}</small></header>
+      <DebateOutcome discussion={d} />
+      <details open={expanded === d.id || undefined} onToggle={e => { if (e.currentTarget.open) setExpanded(d.id); else setExpanded(v => v === d.id ? null : v); }}>
+      <summary>共有した論点・各AIのやり取りを開く</summary>
       <p className="ai-debate-text">{d.brief}</p>
-      <ol className="ai-debate-turns">{d.turns.map((t, index) => <li key={t.position}>
-        <strong>{labels[t.agent]}</strong><small>{t.role}</small>
-        {t.reply && t.replied_at ? <><p className="ai-debate-text">{t.reply}</p><small>{stamp(t.replied_at)} · 実行参照：{t.evidence_id}</small></> :
-          <span>{state(d) !== '進行中' ? '発言なし' : d.turns.slice(0,index).some(p => !p.reply) ? '前の発言待ち' : t.claim_until && Date.parse(t.claim_until) > Date.now() ? '処理中' : '応答待ち'}</span>}
-      </li>)}</ol>
+      <ol className="ai-debate-turns">{d.turns.map((t, index) => {
+        const preceding = d.turns.slice(0,index).filter(previous => previous.reply);
+        const served = Boolean(t.reply || (t.claim_until && Date.parse(t.claim_until) > Date.now()));
+        return <li key={t.position} style={{ borderInlineStart: '4px solid ' + agentColors[t.agent] }}>
+        <strong style={{ color: agentColors[t.agent] }}>{labels[t.agent]}</strong><small>{t.role}</small>
+        <details><summary>{t.reply ? 'このAIに渡した依頼文' : served ? '配信した依頼文' : '送信予定の依頼内容'}</summary>
+          <small>ボードが記録している共有情報です。AI内部の指示や思考は含みません。</small>
+          <dl className="ai-debate-prompt">
+            <dt>件名</dt><dd>{d.title}</dd>
+            <dt>担当への指示</dt><dd>{t.role}</dd>
+            <dt>論点</dt><dd>{d.brief}</dd>
+            {preceding.length > 0 && <><dt>{served ? '渡された直前までの発言' : '現在までの発言（予定）'}</dt><dd><ul>{preceding.map(previous => <li key={previous.position}><strong>{labels[previous.agent]}</strong><span>{previous.reply}</span></li>)}</ul></dd></>}
+          </dl>
+        </details>
+        {t.reply && t.replied_at ? <details><summary>このAIの出力</summary><p className="ai-debate-text">{t.reply}</p><small>{stamp(t.replied_at)} · 実行参照：{t.evidence_id}</small></details> :
+          <span>{state(d) !== '進行中' ? '発言なし' : d.turns.slice(0,index).some(p => !p.reply) ? '前の発言待ち' : served ? '処理中' : '応答待ち'}</span>}
+      </li>;})}</ol>
+      </details>
       {state(d) === '進行中' && (pendingStop === d.id ? <p>残りの発言を止めます。 <button className="th-btn" type="button" disabled={busy} onClick={() => void stop(d.id)}>停止を確定</button> <button className="th-btn" type="button" onClick={() => setPendingStop(null)}>戻る</button></p> : <button className="th-btn" type="button" disabled={busy} onClick={() => setPendingStop(d.id)}>議論を停止</button>)}
-    </details>)}
+    </article>)}
     {!discussions.some(d => !selected || d.task_id === selected) && <p>表示する議論はまだありません。</p>}
   </section>;
 }

@@ -1,0 +1,74 @@
+/* Task Control Center: use available width, not device/UA assumptions. */
+.app-shell {
+  --tcc-reading: 1rem;
+  --tcc-secondary: .9rem;
+  --tcc-title: 1.5rem;
+}
+.app-shell main { min-width: 0; }
+.app-shell .topbar.tcc-compact .topbar-title h1 {
+  font-size: var(--tcc-title); line-height: 1.22; white-space: normal; overflow-wrap: anywhere;
+}
+.app-shell .topbar .topbar-title p:last-child { font-size: var(--tcc-secondary); color: #43556c; }
+.app-shell main :is(.panel h2,.work-dashboard h2,.bg-ai-card-head h3,.th-block-title,.dev-header h2) {
+  font-size: max(1.18rem,var(--tcc-reading));
+}
+.app-shell main :is(.work-task-title,.cb-case-title,.th-task-meta,.pg-meta,.job-meta,.dev-subtitle,.work-dense-table td,
+  .ops-expanded>summary,.activity-item strong,.work-links a,.work-toolbar select,.work-toolbar input,
+  .work-items p,.work-items h3,.work-dashboard p,.spend-table td,.bg-board-item,.setup-panel p) {
+  font-size: var(--tcc-reading); line-height: 1.5;
+}
+.app-shell main :is(.status-pill,.status-text,.work-view button,.work-task-copy small,.spend-table th,
+  .spend-table small,.activity-item small,.activity-item time,.soft-badge,.section-kicker) {
+  font-size: var(--tcc-secondary);
+}
+.app-shell main :is(.work-dense-table,.table-wrap>table,.spend-table,.dev-active-table) { max-width: none; }
+.app-shell .sidebar nav a { font-size: var(--tcc-reading); line-height: 1.35; }
+.app-shell .sidebar { overflow-y: auto; }
+.app-shell :is(a,button,summary,select,input):focus-visible { outline: 3px solid #2463ce; outline-offset: 2px; }
+
+@media (min-width: 601px) and (max-width: 1100px) {
+  .app-shell main :is(.overview-grid,.ov-grid3,.bg-owner-cards) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .app-shell main .overview-grid .panel:last-child { grid-column: auto; }
+  .app-shell main .bg-owner-summary { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .app-shell .topbar.tcc-compact { flex-wrap: wrap; }
+  .app-shell .tcc-compact .topbar-right { flex: 1 0 100%; max-width: 100%; margin-left: 0; }
+  .app-shell .tcc-compact .quota-week-name { font-size: .82rem; }
+}
+@media (max-width: 600px) {
+  .app-shell { --tcc-reading: 1.0625rem; --tcc-secondary: .94rem; --tcc-title: 1.5rem; }
+  .app-shell main { padding-inline: clamp(9px,3vw,15px); padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
+  .app-shell .topbar.tcc-compact { padding: 10px; gap: 8px; }
+  .app-shell .tcc-compact .topbar-title { flex: 1 1 65%; }
+  .app-shell .tcc-compact .topbar-right { width: 100%; max-width: 100%; margin-left: 0; }
+  .app-shell .tcc-compact .quota-strip { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100%; gap: 6px; }
+  .app-shell .tcc-compact .quota-clock { grid-column: 1 / -1; display: flex; flex-direction: row; column-gap: 9px; align-items: baseline; }
+  .app-shell .tcc-compact .quota-clock :is(span,strong) { font-size: .94rem; }
+  .app-shell .tcc-compact .quota-week-chip { min-width: 0; min-height: 44px; max-height: none; height: auto; padding: 5px 7px; }
+  .app-shell .tcc-compact .quota-week-name { font-size: .94rem; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+  .app-shell .tcc-compact .quota-week-amount { font-size: 1.125rem; }
+  .app-shell .tcc-compact .quota-details { grid-column: 1 / -1; min-width: 0; }
+  .app-shell .tcc-compact .quota-details>summary { font-size: .94rem; min-height: 44px; align-content: center; }
+  .app-shell .tcc-compact .quota-details-content { position: static; width: 100%; min-width: 0; }
+  .app-shell .sidebar { width: min(90vw,20rem); }
+  .app-shell .tabbar { grid-template-columns: repeat(4,minmax(0,1fr)); grid-auto-flow: row; }
+  .app-shell .tabbar a { font-size: .88rem; min-height: 44px; line-height: 1.16; text-align: center; padding: 3px 1px; }
+  .app-shell .tabbar a span:last-child { font-size: inherit; }
+  .app-shell main :is(.overview-grid,.ov-grid2,.ov-grid3,.bg-owner-cards,.bottom-grid,.tcc-directory-grid) { grid-template-columns: minmax(0,1fr); }
+  .app-shell main :is(.menu-button,.work-toolbar input,.work-toolbar select,.filters input,.filters select) { min-height: 44px; }
+  .app-shell main :is(.work-toolbar,.work-view,.panel-heading,.ops-toolbar) { flex-wrap: wrap; }
+  .app-shell main :is(.cb-case-title,.th-task-meta,.pg-meta,.job-meta,.dev-subtitle,.topbar h1) { overflow-wrap: anywhere; }
+}
+
+.tcc-home-nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin: .75rem 0 1rem; gap:.6rem; }
+.tcc-home-nav > :is(a,div) { min-width:0; padding:.72rem .8rem; display:grid; gap:.15rem; border:1px solid #c7d8ea; border-radius:.7rem; background:#fff; color:#193553; text-decoration:none; }
+.tcc-home-nav [aria-current] { background:#eaf3ff; border-color:#8db6e7; }
+.tcc-home-nav strong { font-size:1.07rem; overflow-wrap:anywhere; }
+.tcc-home-nav span { color:#43556c; font-size:.94rem; overflow-wrap:anywhere; }
+.tcc-secondary-nav { margin-top:.15rem; }
+.tcc-secondary-nav > summary { padding:.64rem .8rem; cursor:pointer; color:#e4effb; font-size:.99rem; }
+.app-shell .tcc-primary-tabs { grid-template-columns:repeat(3,minmax(0,1fr)); }
+@media (max-width:600px) {
+  .tcc-home-nav { grid-template-columns:minmax(0,1fr); gap:.4rem; }
+  .tcc-home-nav > :is(a,div) { padding:.44rem .7rem; }
+  .app-shell main { padding-bottom:calc(65px + env(safe-area-inset-bottom)); }
+}

@@ -84,3 +84,11 @@ describe('mobile priority filter', () => {
     expect(matches({...base, priorityClass:'⑤保留'},'focus',now)).toBe(false);
   });
 });
+
+it('separates personal urgent work from equally urgent AI and external work', () => {
+  const urgent = { ...base, due: '2026-11-26', assignedAi: '👤 Hiro' };
+  expect(matches(urgent,'hiroFocus',now)).toBe(true);
+  expect(matches({...urgent, assignedAi:'Dots'},'hiroFocus',now)).toBe(false);
+  expect(matches({...urgent, executor:'外部待ち'},'hiroFocus',now)).toBe(false);
+  expect(matches({...urgent, completed:true},'hiroFocus',now)).toBe(false);
+});

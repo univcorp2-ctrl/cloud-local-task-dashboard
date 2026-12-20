@@ -264,3 +264,13 @@ describe('BackgroundAutomationPage', () => {
     expect(onConnect).toHaveBeenCalledTimes(1);
   });
 });
+
+it('keeps task details collapsed until selected and shows Muse separately', () => {
+  render(<BackgroundAutomationPage data={sampleState} connected={true} onConnect={vi.fn()} />);
+  const el = screen.getByRole('region', { name: 'Antigravity 担当タスク' });
+  const disclosure = Array.from(el.querySelectorAll('summary')).find(s => s.textContent?.includes('西成さん向け物件探し'))!;
+  expect(disclosure.closest('details')).not.toHaveAttribute('open');
+  fireEvent.click(disclosure);
+  expect(disclosure.closest('details')).toHaveAttribute('open');
+  expect(screen.getByRole('region', { name: 'Muse 担当タスク' })).toHaveTextContent('実行データは未取得');
+});

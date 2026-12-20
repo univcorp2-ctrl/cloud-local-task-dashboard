@@ -1,6 +1,6 @@
 import { fmtJst, type ControlSnapshot, type JobItem, type JobsRecord } from './controlState';
 
-export type OwnerAi = 'claude' | 'antigravity' | 'codex' | 'dots' | 'retired';
+export type OwnerAi = 'claude' | 'antigravity' | 'codex' | 'dots' | 'muse' | 'retired';
 export type BgStatus = 'failed' | 'stopped' | 'handoff' | 'running';
 
 export interface OwnerMeta {
@@ -12,7 +12,7 @@ export interface OwnerMeta {
   border: string;
 }
 
-export const OWNER_ORDER: OwnerAi[] = ['claude', 'antigravity', 'codex', 'dots', 'retired'];
+export const OWNER_ORDER: OwnerAi[] = ['dots', 'claude', 'muse', 'antigravity', 'codex', 'retired'];
 
 export const OWNER_META: Record<OwnerAi, OwnerMeta> = {
   claude: {
@@ -47,6 +47,7 @@ export const OWNER_META: Record<OwnerAi, OwnerMeta> = {
     softBg: '#f5f3ff',
     border: '#8b5cf6',
   },
+  muse: { id: 'muse', label: 'Muse', subtitle: 'Museの自動化', color: '#0e7490', softBg: '#ecfeff', border: '#06b6d4' },
   retired: {
     id: 'retired',
     label: '廃止',
@@ -115,6 +116,7 @@ function ownerFromLedger(item: JobItem): OwnerAi {
   const cat = (item.category || '').trim();
   if (cat === '廃止' || item.note?.includes('廃止')) return 'retired';
   if (cat === 'Dots' || item.platform === 'dots') return 'dots';
+  if (cat === 'Muse' || item.platform === 'muse') return 'muse';
   if (cat === 'Codex' || item.platform === 'codex') return 'codex';
   if (cat === 'Antigravity' || item.platform === 'antigravity') return 'antigravity';
   return 'claude';
@@ -190,7 +192,7 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
   const claudeRec = jobRecords.find((r) => r.source === 'claude-cloud');
   const pcRec = jobRecords.find((r) => r.source === 'pc-bg-tasks');
   const ledgerRec = jobRecords.find((r) => r.source === 'handoff-ledger');
-  const dotsRecs = jobRecords.filter((r) => r.source === 'dots' || r.source.startsWith('dots:'));
+  const cloudRecs = jobRecords.filter((r) => /^(dots|muse)(:|$)/.test(r.source));
 
   const claudeItems = claudeRec?.items ?? [];
   const pcItems = pcRec?.items ?? [];
@@ -345,7 +347,7 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
   // 3. Remaining PC tasks (Codex* and any unmapped AGY-*)
   for (const p of pcItems) {
     if (consumedPc.has(p.id)) continue;
-    const owner: OwnerAi = p.platform === 'antigravity' ? 'antigravity' : 'codex';
+    const owner: OwnerAi = p.platform === 'antigravity' ? 'antigravity' : p.platform === 'muse' ? 'muse' : 'codex';
     const isStandby = p.category === 'codex-standby' || (p.id.startsWith('CodexTakeover-') && !p.enabled);
     const isFailed = p.status === 'failed';
     const isStopped = !p.enabled && p.status !== 'running';
@@ -373,16 +375,17 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
   }
 
   // 4. Dots live sources (if connected)
-  for (const dr of dotsRecs) {
+  for (const dr of cloudRecs) {
+    const owner = dr.source.startsWith('muse') ? 'muse' : 'dots';
     for (const d of dr.items) {
       const isFailed = d.status === 'failed';
       const isStopped = !d.enabled && d.status !== 'running';
       const status: BgStatus = isFailed ? 'failed' : isStopped ? 'stopped' : 'running';
       const last = formatClaudeLastRun(d);
       rows.push({
-        id: `bg:dots:${d.id}`,
+        id: `bg:${dr.source}:${d.id}`,
         name: d.name,
-        owner: 'dots',
+        owner,
         ownerNote: null,
         scheduleJst: cleanSchedule(d.scheduleLabel || d.schedule),
         status,
@@ -412,6 +415,7 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
     antigravity: [],
     codex: [],
     dots: [],
+    muse: [],
     retired: [],
   };
   for (const row of sortedAll) byOwner[row.owner].push(row);
@@ -419,7 +423,7 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
   const primaryRows = sortedAll.filter((r) => !r.isStandby);
   const attentionRows = sortedAll.filter((r) => r.needsAttention);
 
-  const relevantSources = [claudeRec, pcRec, ledgerRec, ...dotsRecs]
+  const relevantSources = [claudeRec, pcRec, ledgerRec, ...cloudRecs]
     .filter((r): r is JobsRecord => Boolean(r))
     .map((r) => ({ source: r.source, label: r.label, observedAt: r.observedAt, count: r.items.length }));
 
