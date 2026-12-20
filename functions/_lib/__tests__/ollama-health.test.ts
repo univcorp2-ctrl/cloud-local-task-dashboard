@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {onRequestGet,onRequestPost} from '../../api/ollama-health';
+import {onRequestGet as legacyGet} from '../../api/ollama-monitor';
 
 const valid = 't'.repeat(30);
 const time = '2026-12-20T06:50:00.000Z';
@@ -31,4 +32,9 @@ test('rejects old replays and shows stale when the original data gets old', asyn
 });
 test('when never reported, shows unknown without fabricating a time', async()=>{
   expect(await (await call(onRequestGet)).json()).toEqual({status:'unknown',updatedAt:null});
+});
+
+test('the legacy URL uses the same strictly limited data path', async()=>{
+  await post({status:'ok',updatedAt:time});
+  expect(await (await call(legacyGet)).json()).toEqual({status:'ok',updatedAt:time});
 });
