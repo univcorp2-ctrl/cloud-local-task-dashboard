@@ -11,12 +11,13 @@ ENDPOINT = "https://cloud-local-task-dashboard.pages.dev/api/ai-discussion/agent
 MAX_LINE = 65536
 MAX_RESPONSE = 131072
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
-AGENTS = frozenset(("muse", "antigravity", "claude-duet", "dot"))
+AGENTS = frozenset(("muse", "antigravity", "claude-duet", "ollama", "dot"))
+MAX_POSITION = len(AGENTS) * 2 - 1
 ID_PATTERN = r"(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"
 TOKEN_PATTERN = r"ad_[0-9a-f]{64}"
 REPLY_FIELDS = {
     "id": {"type": "string", "pattern": "^" + ID_PATTERN + "$"},
-    "position": {"type": "integer", "minimum": 0, "maximum": 7},
+    "position": {"type": "integer", "minimum": 0, "maximum": MAX_POSITION},
     "claim": {"type": "string", "pattern": "^" + ID_PATTERN + "$"},
     "reply": {"type": "string", "minLength": 1, "maxLength": 3500},
     "evidenceId": {"type": "string", "minLength": 1, "maxLength": 150},
@@ -40,7 +41,7 @@ def valid_id(value):
 def validate_reply(value):
     if (not isinstance(value, dict) or set(value) != set(REPLY_FIELDS)
             or not valid_id(value["id"]) or not valid_id(value["claim"])
-            or type(value["position"]) is not int or not 0 <= value["position"] <= 7):
+            or type(value["position"]) is not int or not 0 <= value["position"] <= MAX_POSITION):
         raise BoardError("invalid_turn")
     for key in ("reply", "evidenceId"):
         line = value[key]
@@ -85,7 +86,7 @@ def project_job(response):
     required = ("discussion_id","position","role","title","brief","claim","claimUntil","previous")
     if (not isinstance(job, dict) or any(field not in job for field in required)
             or not valid_id(job["discussion_id"]) or not valid_id(job["claim"])
-            or type(job["position"]) is not int or not 0 <= job["position"] <= 7
+            or type(job["position"]) is not int or not 0 <= job["position"] <= MAX_POSITION
             or any(not isinstance(job[field], str) for field in required[2:5] + ("claimUntil",))
             or not isinstance(job["previous"], list) or len(job["previous"]) != job["position"]):
         raise BoardError("invalid_upstream_response")
