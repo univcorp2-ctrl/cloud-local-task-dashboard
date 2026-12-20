@@ -5,7 +5,8 @@ import { OWNER_META } from './backgroundTasks';
 type Group = 'dots' | 'claude' | 'muse' | 'antigravity' | 'codex' | 'unattributed';
 const order: Group[] = ['dots', 'claude', 'muse', 'antigravity', 'codex', 'unattributed'];
 const meta = { ...OWNER_META, muse: { label: 'Muse', color: '#0e7490' }, unattributed: { label: '帰属未特定', color: '#475569' } };
-type Report = { at: string; total: number; amounts: Partial<Record<Group, number>> };
+type MeasuredTask = { id: string; name: string; group: Group; count: number };
+type Report = { at: string; total: number; amounts: Partial<Record<Group, number>>; tasks: MeasuredTask[] };
 const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 function executorGroup(v: unknown): Group {
   if (typeof v !== 'string') return 'unattributed';
@@ -24,22 +25,24 @@ export function parseBackgroundTokenShare(raw: unknown): Report | null {
       !count(x.total30d) || x.total30d === 0 || !Array.isArray(x.tasks)) return null;
   const amounts: Report['amounts'] = {};
   const ids = new Set<string>();
+  const tasks: MeasuredTask[] = [];
   let measured = 0;
   for (const item of x.tasks) {
     if (!item || typeof item !== 'object') return null;
-    const t = item as { id?: string; executor?: unknown; tokens?: Record<string, unknown> };
+    const t = item as { id?: string; name?: unknown; executor?: unknown; tokens?: Record<string, unknown> };
     const n = t.tokens?.['30d'];
     if (!count(n)) continue;
     if (typeof t.id !== 'string' || !t.id || ids.has(t.id)) return null;
     ids.add(t.id);
     const group = executorGroup(t.executor);
     amounts[group] = (amounts[group] ?? 0) + n;
+    if (n > 0) tasks.push({ id: t.id, name: typeof t.name === 'string' && t.name.trim() ? t.name.trim() : t.id, group, count: n });
     measured += n;
     if (measured > x.total30d) return null;
   }
   const gap = x.total30d - measured;
   if (gap) amounts.unattributed = (amounts.unattributed ?? 0) + gap;
-  return { at: x.generatedAt, total: x.total30d, amounts };
+  return { at: x.generatedAt, total: x.total30d, amounts, tasks: tasks.sort((a,b) => b.count - a.count) };
 }
 
 export default function BackgroundTokenShare() {
@@ -76,6 +79,14 @@ export default function BackgroundTokenShare() {
         {share !== null && <div className="bg-token-track" aria-hidden="true"><span style={{ width: share + '%', background: meta[id].color }} /></div>}
       </li>;
     })}</ul>
+    {report.tasks.length > 0 && <details className="bg-token-history bg-token-tasks"><summary>計測できたタスク別の内訳（{report.tasks.length}件）</summary>
+      <p>担当は計測時の実行元です。現在の状態は「担当AIで探す」から確認できます。</p>
+      <ul>{report.tasks.map(t => <li key={t.id}>
+        <div className="bg-token-label"><span title={t.name}>{t.name}</span><strong>{t.count / report.total * 100 < .1 ? '0.1%未満' : Number((t.count / report.total * 100).toFixed(1)) + '%'}</strong></div>
+        <small style={{ color: meta[t.group].color }}>{meta[t.group].label} · {t.count.toLocaleString('ja-JP')} トークン</small>
+        <div className="bg-token-track" aria-hidden="true"><span style={{ width: t.count / report.total * 100 + '%', background: meta[t.group].color }} /></div>
+      </li>)}</ul>
+    </details>}
   </div>;
   return <section className="bg-token-panel" aria-label="AI別トークン使用比率">
     <h2>AI別トークン使用比率</h2>

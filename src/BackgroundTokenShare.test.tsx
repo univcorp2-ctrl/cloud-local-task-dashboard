@@ -27,7 +27,7 @@ describe('background token share', () => {
   it('labels observed share and unmeasured groups without treating them as zero', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(fixture()))));
     render(<BackgroundTokenShare />);
-    expect(await screen.findByText('55%')).toBeInTheDocument();
+    expect(await screen.findByText('55%', { selector: '.bg-token-data > ul strong' })).toBeInTheDocument();
     expect(within(screen.getByText('Muse').closest('li')!).getByText('0%')).toBeInTheDocument();
     expect(within(screen.getByText('Antigravity').closest('li')!).getByText('未計測')).toBeInTheDocument();
   });

@@ -790,3 +790,7 @@ td.fu-active { color: #1d4ed8; font-weight: 800; }
   .bg-big-num { font-size: .92rem; padding-inline: 3px; }
 }
 .bg-owner-intro { margin: 0 0 12px; font-size: 1rem; color: #334155; }
+.bg-token-tasks { margin-top: .75rem; border-top: 1px solid #dbe4ee; }
+.bg-token-tasks .bg-token-label { align-items: start; }
+.bg-token-tasks .bg-token-label span { overflow-wrap: anywhere; }
+.bg-token-tasks .bg-token-label strong { white-space: nowrap; }
