@@ -36,7 +36,7 @@ it('starts the selected task only with explicit sharing and displays the actual 
   expect(within(screen.getByRole('list',{name:'各AIの実接続状況'})).getAllByText(/未接続/)).toHaveLength(4);
   fireEvent.click(screen.getByLabelText(/タスク名・論点・議論中の発言を/));
   fireEvent.click(start);
-  expect(await screen.findByText('検証条件を比較する')).toBeVisible();
+  expect((await screen.findAllByText('検証条件を比較する')).some(node => node.closest('.ai-debate-outcome'))).toBe(true);
   await waitFor(()=>expect(screen.getByText(/1\/1発言/)).toBeVisible());
 });
 
@@ -65,4 +65,33 @@ it('displays owner-only work progress with source, deadline, and backup; redacts
   fireEvent.click(screen.getByRole('button',{name:'進捗を再取得'}));
   await screen.findByText('進捗表を表示するにはオーナー接続が必要です。');
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
+});
+
+it('shows the recorded conclusion first and the shared inputs and peer replies on disclosure', async () => {
+  const at = '2026-12-17T01:01:00Z';
+  const turns = [
+    { position: 0, agent: 'muse', role: '論点を整理', reply: '資料Aを照合', replied_at: at },
+    { position: 1, agent: 'dot', role: '論点を比較して結論を記載', reply: '判断は保留', replied_at: at },
+  ];
+  const d = { id, title: '架空案件の評価', task_id: id, brief: '前提資料を評価してください', created_at: at, expires_at: '2099-12-18T01:00:00Z', stopped_at: null, turns };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url === '/api/private-tasks' ? { tasks: [] } : { agents, discussions: [d] })));
+  render(<AiDiscussion onConnect={() => {}} />);
+  expect(await screen.findByText('判断は保留', { selector: '.ai-debate-outcome p' })).toBeVisible();
+  fireEvent.click(screen.getByText('共有した論点・各AIのやり取りを開く'));
+  const prompts = screen.getAllByText('このAIに渡した依頼文');
+  expect(prompts[1].closest('details')).not.toHaveAttribute('open');
+  fireEvent.click(prompts[1]);
+  expect(within(prompts[1].closest('details')!).getByText('資料Aを照合')).toBeVisible();
+});
+
+it('does not show a draft or incomplete reply as a conclusion', async () => {
+  const at = '2026-12-17T01:01:00Z';
+  const d = { id, title: '未完了案件', task_id: id, brief: '架空の論点', created_at: at, expires_at: '2099-12-18T01:00:00Z', stopped_at: null, turns: [
+    { position: 0, agent: 'muse', role: '提案', reply: '架空の提案', replied_at: at },
+    { position: 1, agent: 'dot', role: '結論', reply: null, replied_at: null },
+  ] };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url === '/api/private-tasks' ? { tasks: [] } : { agents, discussions: [d] })));
+  render(<AiDiscussion onConnect={() => {}} />);
+  expect(await screen.findByText(/まだ確定していません.*1\/2/)).toBeVisible();
+  expect(document.querySelector('.ai-debate-outcome')).not.toHaveTextContent('架空の提案');
 });
