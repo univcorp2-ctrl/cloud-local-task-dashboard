@@ -61,6 +61,7 @@ function TaskItemCard({ row }: { row: BackgroundTaskRow }) {
         )}
       </dl>
 
+      {row.previousOwner && <p className="bg-task-sub">担当：Dots。旧実行元の停止・失敗は履歴です。<a href="https://app.notion.com/p/43210562e58b814180e7f407e6abcdab">引き継ぎの実行状況</a></p>}
       {row.ownerNote && <p className="bg-task-sub">担当メモ: {row.ownerNote}</p>}
       {row.note && <p className="bg-task-sub">{row.note}</p>}
       </div>
@@ -163,9 +164,9 @@ export default function BackgroundAutomationPage({
       {/* 2. 担当AI別の本数サマリー */}
       <section className="bg-owner-overview" aria-label="担当AI別の本数">
       <h2>担当AIで探す</h2>
-      <p className="bg-owner-intro"><strong>運用窓口：Dots</strong>。カードは記録上の実行担当です。引き継ぎ前のジョブは旧担当のまま表示します。</p>
+      <p className="bg-owner-intro"><strong>ClaudeからDotsへ担当変更。</strong>旧実行元の停止・失敗は履歴として残します。Dotsの実行確認とは別です。 <a href="https://app.notion.com/p/43210562e58b814180e7f407e6abcdab">引き継ぎ台帳</a></p>
       <div className="bg-owner-summary">
-        {OWNER_ORDER.map((ownerId) => {
+        {OWNER_ORDER.filter(ownerId => ownerId !== 'claude').map((ownerId) => {
           const meta = OWNER_META[ownerId];
           const allForOwner = summary.byOwner[ownerId];
           const primary = allForOwner.filter((r) => !r.isStandby);
@@ -255,7 +256,7 @@ export default function BackgroundAutomationPage({
       {/* 4A. AI別 色分けカード表示（既定） */}
       {view === 'cards' && (
         <div className="bg-owner-cards">
-          {OWNER_ORDER.filter((o) => ownerFilter === 'all' || ownerFilter === o).map((ownerId) => {
+          {OWNER_ORDER.filter((o) => o !== 'claude' && (ownerFilter === 'all' || ownerFilter === o)).map((ownerId) => {
             const meta = OWNER_META[ownerId];
             const ownerRows = summary.byOwner[ownerId];
             const primary = ownerRows.filter((r) => !r.isStandby && matchesFilter(r));

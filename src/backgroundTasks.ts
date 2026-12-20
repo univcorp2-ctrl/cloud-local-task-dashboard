@@ -70,6 +70,7 @@ export interface BackgroundTaskRow {
   name: string;
   owner: OwnerAi;
   ownerNote: string | null;
+  previousOwner?: 'claude';
   scheduleJst: string;
   status: BgStatus;
   statusDetail: string;
@@ -205,7 +206,8 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
 
   // 1. Reconcile HANDOFF_LEDGER rows with live PC tasks and Claude triggers
   for (const l of ledgerItems) {
-    if (l.name.startsWith('Claudeに残すもの')) continue;
+    // These were sheet headers or Codex infrastructure, not transferred business jobs.
+    if (l.name.startsWith('Claudeに残すもの') || /^(Windowsタスク名|Codex Bridge Local|Codex-Queue-Runner)$/.test(l.name.trim())) continue;
     const kv = parsePipeNote(l.note);
     const owner = ownerFromLedger(l);
     const toRaw = kv.to || '';
@@ -320,7 +322,7 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
 
   // 2. Remaining Claude cloud scheduled tasks
   for (const c of claudeItems) {
-    if (consumedClaude.has(c.id)) continue;
+    if (consumedClaude.has(c.id) || /^(Windowsタスク名|Codex Bridge Local|Codex-Queue-Runner)$/.test(c.name.trim())) continue;
     const isFailed = c.status === 'failed';
     const isStopped = !c.enabled && c.status !== 'running';
     const status: BgStatus = isFailed ? 'failed' : isStopped ? 'stopped' : 'running';
@@ -409,7 +411,23 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
       || a.name.localeCompare(b.name, 'ja'),
     );
 
-  const sortedAll = sortRows(rows);
+  // Business ownership and the runner's last observation are separate.
+  // A reassignment is not proof that the old scheduler stopped or that Dots executed.
+  const sortedAll = sortRows(rows.map(row => {
+    if (row.owner !== 'claude') return row;
+    const wasRunning = row.status === 'running';
+    return {
+      ...row,
+      owner: 'dots' as const,
+      previousOwner: 'claude' as const,
+      status: wasRunning ? 'handoff' as const : row.status,
+      statusDetail: '旧実行元（Claude）の記録：' + row.statusDetail.replace('（Claude無効）',''),
+      lastRunText: row.lastRunOk === 'none' && row.lastRunText === '未実行' ? row.lastRunText : '旧実行：' + row.lastRunText,
+      nextRunText: 'Dotsの個別実行は台帳で確認',
+      ownerNote: null,
+      followupOwner: 'Dots',
+    };
+  }));
   const byOwner: Record<OwnerAi, BackgroundTaskRow[]> = {
     claude: [],
     antigravity: [],
