@@ -18,7 +18,7 @@ function DebateOutcome({ discussion }: { discussion: Discussion }) {
   const done = state(discussion) === '完了';
   const last = discussion.turns.at(-1);
   const arrived = discussion.turns.filter(t => t.reply).length;
-  const decision = done && last?.reply && /結論|総括|総合|最終判断/.test(last.role) ? last : null;
+  const decision = done && last?.reply && /結論|総括|最終判断|取りまとめ/.test(last.role) ? last : null;
   const excerpt = decision?.reply?.trim().replace(/\s+/g, ' ') ?? '';
   return <div className="ai-debate-outcome">
     <strong>結論サマリー</strong>

@@ -71,7 +71,7 @@ it('shows the recorded conclusion first and the shared inputs and peer replies o
   const at = '2026-12-17T01:01:00Z';
   const turns = [
     { position: 0, agent: 'muse', role: '論点を整理', reply: '資料Aを照合', replied_at: at },
-    { position: 1, agent: 'dot', role: '論点を比較して結論を記載', reply: '判断は保留', replied_at: at },
+    { position: 1, agent: 'dot', role: '取りまとめ：各発言の合意・反対意見を分け、いつ誰が何をするかを提案する', reply: '判断は保留', replied_at: at },
   ];
   const d = { id, title: '架空案件の評価', task_id: id, brief: '前提資料を評価してください', created_at: at, expires_at: '2099-12-18T01:00:00Z', stopped_at: null, turns };
   vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url === '/api/private-tasks' ? { tasks: [] } : { agents, discussions: [d] })));
