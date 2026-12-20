@@ -146,16 +146,19 @@ export default function App() {
       <aside className={menuOpen ? 'sidebar open' : 'sidebar'}>
         <div className="brand"><span className="brand-mark">☁</span><div><strong>タスクコントロールセンター</strong><small>Task Control Center</small></div></div>
         <nav aria-label="メインナビゲーション">
-          <a className={activePage === 'hub' ? 'active' : ''} href="#hub">🧭 <span>タスク全体（ここから）</span></a>
-          <a className={activePage === 'progress' ? 'active' : ''} href="#progress">◉ <span>● 進捗・フォロー</span></a>
-          <a className={activePage === "discuss" ? "active" : ""} href="#discuss">💬 <span>AI議論</span></a>
-          <a className={activePage === 'earn' ? 'active' : ''} href="#earn">¥ <span>★ 稼ぐ・投資</span></a>
-          <a className={activePage === 'cases' ? 'active' : ''} href="#cases">▤ <span>◎ 案件・タスク管制</span></a>
-          <a className={activePage === 'overview' ? 'active' : ''} href="#overview">◎ <span>⓪ 今日の全体像</span></a>
-          <a className={activePage === 'background' ? 'active' : ''} href="#background">🤖 <span>裏方の自動化 稼働一覧</span></a>
-          <a className={activePage === 'automation' ? 'active' : ''} href="#automation">⚙ <span>① 自動化・AI稼働</span></a>
-          <a className={activePage === 'work' ? 'active' : ''} href="#my-tasks">☷ <span>② 全タスク一覧（検索・カンバン）</span></a>
-          <a className={activePage === 'development' ? 'active' : ''} href="#development">▥ <span>③ 開発進捗・次アクション</span></a>
+          <a className={activePage === 'hub' ? 'active' : ''} href="#hub">🧭 <span>自分が今やること</span></a>
+          <a className={activePage === 'discuss' ? 'active' : ''} href="#discuss">💬 <span>AI同士のやり取り</span></a>
+          <a className={activePage === 'background' ? 'active' : ''} href="#background">🤖 <span>裏方の稼働と使用量</span></a>
+          <details className="tcc-secondary-nav">
+            <summary>その他の画面</summary>
+            <a className={activePage === 'progress' ? 'active' : ''} href="#progress">進捗・フォロー</a>
+            <a className={activePage === 'earn' ? 'active' : ''} href="#earn">稼ぐ・投資</a>
+            <a className={activePage === 'cases' ? 'active' : ''} href="#cases">案件・タスク管制</a>
+            <a className={activePage === 'overview' ? 'active' : ''} href="#overview">今日の全体像</a>
+            <a className={activePage === 'automation' ? 'active' : ''} href="#automation">自動化・AI稼働の詳細</a>
+            <a className={activePage === 'work' ? 'active' : ''} href="#my-tasks">全タスク（検索・カンバン）</a>
+            <a className={activePage === 'development' ? 'active' : ''} href="#development">開発進捗・次アクション</a>
+          </details>
           <SortableSidebar />
         </nav>
         <div className="sidebar-foot"><span className="live-dot" /> 60秒ごとに自動更新<br /><button type="button" className="sidebar-connect" onClick={() => setConnectOpen(true)}>{ownerToken || connected ? '● 接続済み・設定' : '○ 接続（トークン）'}</button></div>
@@ -172,6 +175,11 @@ export default function App() {
           </div>}
           </div>
         </header>
+        {activePage === 'hub' && <nav className="tcc-home-nav" aria-label="タスクコントロールセンターの3つの入口">
+          <div aria-current="page"><strong>自分が今やること</strong><span>本人担当の重要・緊急を先に表示</span></div>
+          <a href="#discuss"><strong>AI同士のやり取り</strong><span>タスク別の結論・依頼文・返答</span></a>
+          <a href="#background"><strong>裏方の稼働と使用量</strong><span>AI別の担当・停止・失敗・トークン比率</span></a>
+        </nav>}
         {activePage === 'hub' ? <TaskHub onConnect={() => setConnectOpen(true)} /> : activePage === 'discuss' ? <AiDiscussion onConnect={() => setConnectOpen(true)} /> : activePage === 'progress' ? <ProgressPanel onConnect={() => setConnectOpen(true)} /> : activePage === 'earn' ? <EarnPage onConnect={() => setConnectOpen(true)} /> : activePage === 'cases' ? <CaseBoard onConnect={() => setConnectOpen(true)} /> : activePage === 'overview' ? <OverviewPage onConnect={() => setConnectOpen(true)} /> : activePage === 'background' ? <BackgroundAutomationPage data={control.data ?? null} connected={connected} onConnect={() => setConnectOpen(true)} onRefresh={() => void control.reload()} /> : activePage === 'automation' ? <>
         <JobsPanel data={control.data ?? null} connected={connected} onConnect={() => setConnectOpen(true)} />
         <p><a className="th-btn" href="#discuss">タスク別のAI議論を開く</a></p>
@@ -225,15 +233,10 @@ export default function App() {
       </main>
       {menuOpen && <button className="backdrop" onClick={() => setMenuOpen(false)} aria-label="メニューを閉じる" />}
       {connectOpen && <ConnectDialog onClose={() => setConnectOpen(false)} />}
-      <nav className="tabbar" aria-label="モバイルナビゲーション">
-        <a className={activePage === 'hub' ? 'active' : ''} href="#hub"><span>🧭</span><span>タスク</span></a>
-        <a className={activePage === 'progress' ? 'active' : ''} href="#progress"><span>◉</span><span>進捗</span></a>
-          <a className={activePage === "discuss" ? "active" : ""} href="#discuss">💬 <span>AI議論</span></a>
-        <a className={activePage === 'earn' ? 'active' : ''} href="#earn"><span>¥</span><span>稼ぐ</span></a>
-        <a className={activePage === 'cases' ? 'active' : ''} href="#cases"><span>▤</span><span>案件進捗</span></a>
-        <a className={activePage === 'overview' ? 'active' : ''} href="#overview"><span>◎</span><span>全体像</span></a>
-        <a className={activePage === 'background' ? 'active' : ''} href="#background"><span>🤖</span><span>裏方稼働</span></a>
-        <a className={activePage === 'automation' ? 'active' : ''} href="#automation"><span>⚙</span><span>AI稼働</span></a>
+      <nav className="tabbar tcc-primary-tabs" aria-label="モバイルナビゲーション">
+        <a className={activePage === 'hub' ? 'active' : ''} aria-current={activePage === 'hub' ? 'page' : undefined} href="#hub"><span aria-hidden="true">🧭</span><span>自分のタスク</span></a>
+        <a className={activePage === 'discuss' ? 'active' : ''} aria-current={activePage === 'discuss' ? 'page' : undefined} href="#discuss"><span aria-hidden="true">💬</span><span>AIのやり取り</span></a>
+        <a className={activePage === 'background' ? 'active' : ''} aria-current={activePage === 'background' ? 'page' : undefined} href="#background"><span aria-hidden="true">🤖</span><span>裏方の稼働</span></a>
       </nav>
     </div>
   );

@@ -15,7 +15,7 @@ export type HubDeal = {
   nextAction: string; due: string | null; risk: string; loan: string; drive: string | null; listing: string | null; lastMemo: string;
   hiroNote: string; hiroNoteAt: string | null; updatedAt: string | null;
 };
-type Filter = 'focus' | 'all' | 'overdue' | 'soon' | 'hiro' | 'blocked' | 'stale' | 'noNext' | 'note';
+type Filter = 'hiroFocus' | 'focus' | 'all' | 'overdue' | 'soon' | 'hiro' | 'blocked' | 'stale' | 'noNext' | 'note';
 type Edit = { nextAction: string; due: string; instruction: string; rawDue?: string | null };
 
 /* ───────── Notion links (正本) ───────── */
@@ -62,6 +62,7 @@ export function who(t: HubTask): string {
 export function matches(t: HubTask, f: Filter, now = new Date()) {
   const d = daysUntil(t.deadline ?? t.due, now);
   switch (f) {
+    case 'hiroFocus': return isHiro(t) && who(t) !== '⏳ 相手待ち' && matches(t, 'focus', now);
     case 'focus': return !t.completed && t.priorityClass !== '⑤保留' && (t.priorityClass === '⓪最重要' || ((t.important || /最高|高/.test(t.priority)) && (/3日以内|今週/.test(t.urgency ?? '') || (d !== null && d <= 7))));
     case 'overdue': return d !== null && d < 0;
     case 'soon': return d !== null && d >= 0 && d <= 3;
@@ -156,7 +157,7 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
   const [dealError, setDealError] = useState('');
   const [error, setError] = useState('');
   const [fetchedAt, setFetchedAt] = useState('');
-  const [filter, setFilter] = useState<Filter>('focus');
+  const [filter, setFilter] = useState<Filter>('hiroFocus');
   const [category, setCategory] = useState('all');
   const [stage, setStage] = useState('all');
   const [allDeals, setAllDeals] = useState(false);
@@ -347,7 +348,7 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
     {error && <p role="alert" className="th-alert">{error}</p>}
     {notice && <p role="status" className="th-notice">{notice}</p>}
 
-    <div className="th-focusbar"><button type="button" className={'th-btn ' + (filter === 'focus' ? 'primary' : '')} onClick={() => setFilter('focus')}>最重要・緊急</button><button type="button" className={'th-btn ' + (filter === 'all' ? 'primary' : '')} onClick={() => setFilter('all')}>全件</button><button type="button" className={'th-btn ' + (filter === 'hiro' ? 'primary' : '')} onClick={() => setFilter('hiro')}>本人</button><select aria-label="カテゴリ" value={category} onChange={(e) => setCategory(e.target.value)}><option value="all">全カテゴリ</option>{[...new Set((tasks ?? []).map(t => t.category).filter(Boolean))].sort().map(c => <option key={c}>{c}</option>)}</select></div>
+    <div className="th-focusbar"><button type="button" aria-pressed={filter === 'hiroFocus'} className={'th-btn ' + (filter === 'hiroFocus' ? 'primary' : '')} onClick={() => setFilter('hiroFocus')}>自分の重要・緊急</button><button type="button" className={'th-btn ' + (filter === 'focus' ? 'primary' : '')} onClick={() => setFilter('focus')}>全担当の重要・緊急</button><button type="button" className={'th-btn ' + (filter === 'all' ? 'primary' : '')} onClick={() => setFilter('all')}>全件</button><button type="button" className={'th-btn ' + (filter === 'hiro' ? 'primary' : '')} onClick={() => setFilter('hiro')}>本人</button><select aria-label="カテゴリ" value={category} onChange={(e) => setCategory(e.target.value)}><option value="all">全カテゴリ</option>{[...new Set((tasks ?? []).map(t => t.category).filter(Boolean))].sort().map(c => <option key={c}>{c}</option>)}</select></div>
     <div className="th-chips" aria-label="忘れ物チェック">
       {chip('overdue', '期限切れ', counts.overdue, 'red')}
       {chip('soon', '3日以内が期限', counts.soon, 'orange')}
@@ -360,6 +361,7 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
     </div>
 
     <div className="th-search"><input aria-label="タスクを検索" placeholder="タスク・次の一手を検索" value={query} onChange={(e) => setQuery(e.target.value)} /><span>表示 {visible.length} / {counts.total}件</span></div>
+    {filter === 'hiroFocus' && visible.length === 0 && <p className="th-empty">現在の条件に一致する本人担当の重要・緊急タスクはありません。全件や期限切れも選べます。</p>}
     {BLOCKS.map(renderBlock)}
     <details className="th-block tone-deal">
       <summary className="th-block-head"><span className="th-block-title">🏠 進行中の物件（買付・詳細調査）</span><span className="th-block-count">{deals ? `${deals.length}件` : ''}</span><a href={NOTION_LINKS.deals} target="_blank" rel="noreferrer">Notionで開く ↗</a></summary>

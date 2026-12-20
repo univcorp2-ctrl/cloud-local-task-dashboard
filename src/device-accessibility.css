@@ -58,3 +58,17 @@
   .app-shell main :is(.work-toolbar,.work-view,.panel-heading,.ops-toolbar) { flex-wrap: wrap; }
   .app-shell main :is(.cb-case-title,.th-task-meta,.pg-meta,.job-meta,.dev-subtitle,.topbar h1) { overflow-wrap: anywhere; }
 }
+
+.tcc-home-nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin: .75rem 0 1rem; gap:.6rem; }
+.tcc-home-nav > :is(a,div) { min-width:0; padding:.72rem .8rem; display:grid; gap:.15rem; border:1px solid #c7d8ea; border-radius:.7rem; background:#fff; color:#193553; text-decoration:none; }
+.tcc-home-nav [aria-current] { background:#eaf3ff; border-color:#8db6e7; }
+.tcc-home-nav strong { font-size:1.07rem; overflow-wrap:anywhere; }
+.tcc-home-nav span { color:#43556c; font-size:.94rem; overflow-wrap:anywhere; }
+.tcc-secondary-nav { margin-top:.15rem; }
+.tcc-secondary-nav > summary { padding:.64rem .8rem; cursor:pointer; color:#e4effb; font-size:.99rem; }
+.app-shell .tcc-primary-tabs { grid-template-columns:repeat(3,minmax(0,1fr)); }
+@media (max-width:600px) {
+  .tcc-home-nav { grid-template-columns:minmax(0,1fr); gap:.4rem; }
+  .tcc-home-nav > :is(a,div) { padding:.44rem .7rem; }
+  .app-shell main { padding-bottom:calc(65px + env(safe-area-inset-bottom)); }
+}
