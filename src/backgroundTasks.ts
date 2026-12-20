@@ -72,7 +72,7 @@ export interface BackgroundTaskRow {
   name: string;
   owner: OwnerAi;
   ownerNote: string | null;
-  previousOwner?: 'claude';
+  previousOwner?: 'claude' | 'muse';
   legacyStatus?: string;
   legacySchedule?: string;
   coverage?: { label: string; schedule: string; scope: string };
@@ -415,6 +415,23 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
       const isStopped = !d.enabled && d.status !== 'running';
       const status: BgStatus = isFailed ? 'failed' : isStopped ? 'stopped' : 'running';
       const last = formatClaudeLastRun(d);
+      if (dr.source === 'muse' && d.id === 'freee-tax-reduction-hourly') {
+        const coverage = {
+          label: 'Dotsで定期確認', schedule: '30分ごと（JST）',
+          scope: 'Airlyの帳簿と関連メールの差分を読み取り点検。帳簿修正・申告・納付は対象外。',
+        };
+        rows.push({
+          id: 'bg:muse:' + d.id, name: d.name, owner: 'dots', ownerNote: null,
+          scheduleJst: coverage.schedule, status: 'covered',
+          statusDetail: 'Dotsの定期確認を確認済み。Museの実行停止や、Dotsが現在実行中であることを示しません。',
+          lastRunText: last.text, lastRunOk: last.ok, nextRunText: coverage.schedule,
+          needsAttention: false, isStandby: false, winTaskName: null, followupOwner: 'Dots', note: null,
+          previousOwner: 'muse',
+          legacyStatus: '旧設定は' + (d.enabled ? '有効' : '無効') + '（' + fmtJst(dr.observedAt, true) + 'の取得時点）' + (isFailed ? '・直近失敗' : ''),
+          legacySchedule: cleanSchedule(d.scheduleLabel || d.schedule), coverage,
+        });
+        continue;
+      }
       rows.push({
         id: `bg:${dr.source}:${d.id}`,
         name: d.name,

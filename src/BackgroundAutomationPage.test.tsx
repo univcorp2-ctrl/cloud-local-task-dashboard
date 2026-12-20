@@ -303,3 +303,19 @@ it('separates verified Dots schedules, old Claude history, and expired work', ()
   expect(buy.closest('details')).toHaveTextContent('上溝は交渉終了で監視対象外');
   expect(screen.queryByText(jobs[5].name)).not.toBeInTheDocument();
 });
+
+it('labels only the exact verified Muse job as Dots coverage and preserves Muse enabled state', () => {
+  const old = sampleState.jobs![0].items[0];
+  const name = 'freee×ChatGPT 納税額削減の継続指示（1時間ごと）';
+  const snapshot = {...sampleState, jobs:[{...sampleState.jobs![0], source:'muse', observedAt:'2026-12-20T01:55:00Z', items:[
+    {...old, id:'freee-tax-reduction-hourly', name, enabled:true, status:'running' as const},
+    {...old, id:'unverified-other-muse', name:'別の作業', enabled:true, status:'running' as const},
+  ]}]};
+  const {byOwner} = buildBackgroundSummary(snapshot);
+  expect(byOwner.dots.find(r=>r.name===name)).toMatchObject({status:'covered',previousOwner:'muse',legacyStatus:expect.stringContaining('旧設定は有効'),nextRunText:'30分ごと（JST）'});
+  expect(byOwner.muse.map(r=>r.name)).toEqual(['別の作業']);
+  render(<BackgroundAutomationPage data={snapshot} connected onConnect={vi.fn()} />);
+  const card=screen.getByText(name);
+  fireEvent.click(card);
+  expect(card.closest('details')).toHaveTextContent('旧Museの履歴：旧設定は有効');
+});
