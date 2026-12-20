@@ -59,7 +59,7 @@ export function who(t: HubTask): string {
   if (ai && !ai.includes('未割当')) return ai;
   return '❓ 担当未定';
 }
-export function matches(t: HubTask, f: Filter, now = new Date()) {
+export function matches(t: HubTask, f: Filter, now = new Date()): boolean {
   const d = daysUntil(t.deadline ?? t.due, now);
   switch (f) {
     case 'hiroFocus': return isHiro(t) && who(t) !== '⏳ 相手待ち' && matches(t, 'focus', now);
