@@ -4,7 +4,7 @@ import TokenUsagePanel from './TokenUsagePanel';
 import QuotaStrip from './QuotaStrip';
 import OverviewPage from './OverviewPage';
 import ConnectDialog from './ConnectDialog';
-import { capturePairFromHash, captureShareFromHash, captureTokenFromUrl, useControlState, useOwnerToken } from './controlState';
+import { capturePairFromHash, captureShareFromHash, captureTokenFromUrl, fmtJst, useControlState, useOwnerToken } from './controlState';
 import EarnPage from './EarnPage';
 import SortableSidebar from './SortableSidebar';
 import './sidebar-sort.css';
@@ -103,6 +103,8 @@ export default function App() {
   const [source, setSource] = useState<'all' | ScheduledTask['source']>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileBarsHidden, setMobileBarsHidden] = useState(false);
+  const [showQuota, setShowQuota] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
   const load = useCallback(async () => {
@@ -125,6 +127,38 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [load]);
 
+  useEffect(() => {
+    const media = window.matchMedia?.('(max-width: 600px)');
+    if (!media) return;
+    let last = Math.max(0, window.scrollY);
+    let run = 0;
+    let frame = 0;
+    let hidden = false;
+    const apply = (value: boolean) => {
+      if (hidden !== value) { hidden = value; setMobileBarsHidden(value); }
+    };
+    const update = () => {
+      frame = 0;
+      const y = Math.max(0, window.scrollY);
+      const delta = y - last;
+      last = y;
+      if (!media.matches || menuOpen || y < 20) { run = 0; apply(false); return; }
+      if (!delta) return;
+      run = Math.sign(delta) === Math.sign(run) ? run + delta : delta;
+      if (run > 18 && y > 65) apply(true);
+      if (run < -14) apply(false);
+    };
+    const onScroll = () => { if (!frame) frame = window.requestAnimationFrame(update); };
+    setMobileBarsHidden(false);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    media.addEventListener?.('change', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      media.removeEventListener?.('change', onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [activePage, menuOpen]);
+
   const totals = useMemo(() => ({
     total: snapshot.tasks.length,
     running: snapshot.tasks.filter((task) => task.status === 'running').length,
@@ -141,8 +175,12 @@ export default function App() {
   const upcoming = useMemo(() => [...snapshot.tasks].filter((task) => task.nextRun).sort((a, b) => +new Date(a.nextRun!) - +new Date(b.nextRun!)).slice(0, 5), [snapshot.tasks]);
   const successPercent = totals.total ? Math.round((totals.success / totals.total) * 100) : 0;
 
+  const aiBoard = control.data?.authenticated
+    ? control.data.events?.filter(event => event.topic === 'ai-board').slice().sort((a,b) => Date.parse(b.at) - Date.parse(a.at)).slice(0,3) ?? []
+    : [];
+
   return (
-    <div className="app-shell">
+    <div className={'app-shell' + (mobileBarsHidden && !menuOpen ? ' tcc-bars-hidden' : '')}>
       <aside className={menuOpen ? 'sidebar open' : 'sidebar'}>
         <div className="brand"><span className="brand-mark">☁</span><div><strong>タスクコントロールセンター</strong><small>Task Control Center</small></div></div>
         <nav aria-label="メインナビゲーション">
@@ -168,7 +206,9 @@ export default function App() {
         <header className="topbar tcc-compact" id="dashboard">
           <button className="menu-button" onClick={() => setMenuOpen((value) => !value)} aria-label="メニューを開閉">☰</button>
           <div className="topbar-title"><p className="eyebrow">UNIFIED OPERATIONS</p><h1>{pageTitle[activePage][0]}</h1><p>{pageTitle[activePage][1]}</p></div>
-          <div className="topbar-right"><QuotaStrip quotas={control.data?.quotas ?? null} />
+          <div className="topbar-right">
+          <button className="tcc-quota-toggle" type="button" aria-controls="tcc-quota-readout" aria-expanded={showQuota} onClick={() => setShowQuota(x => !x)}>{showQuota ? 'AI利用枠を閉じる' : 'AI利用枠を表示'}</button>
+          <div id="tcc-quota-readout" className={showQuota ? 'tcc-quota-readout is-open' : 'tcc-quota-readout'}><QuotaStrip quotas={control.data?.quotas ?? null} /></div>
           {activePage === 'automation' && <div className="header-actions">
             <span className={loadError ? 'data-state warning' : 'data-state'}><i />{loadError ? '取得失敗' : 'データ接続済み'}</span>
             <button className="refresh-button" onClick={() => void load()} disabled={refreshing}>{refreshing ? '更新中…' : '↻ 更新'}</button>
@@ -181,8 +221,14 @@ export default function App() {
           <a href="#background"><strong>裏方の稼働と使用量</strong><span>AI別の担当・停止・失敗・トークン比率</span></a>
         </nav>}
         {activePage === 'hub' ? <TaskHub onConnect={() => setConnectOpen(true)} /> : activePage === 'discuss' ? <AiDiscussion onConnect={() => setConnectOpen(true)} /> : activePage === 'progress' ? <ProgressPanel onConnect={() => setConnectOpen(true)} /> : activePage === 'earn' ? <EarnPage onConnect={() => setConnectOpen(true)} /> : activePage === 'cases' ? <CaseBoard onConnect={() => setConnectOpen(true)} /> : activePage === 'overview' ? <OverviewPage onConnect={() => setConnectOpen(true)} /> : activePage === 'background' ? <BackgroundAutomationPage data={control.data ?? null} connected={connected} onConnect={() => setConnectOpen(true)} onRefresh={() => void control.reload()} /> : activePage === 'automation' ? <>
+        <section className="tcc-comms-peek" aria-label="AI同士のやり取り・最新ログ">
+          <div className="tcc-comms-heading"><h2>AI同士のやり取り</h2><a className="th-btn" href="#discuss">依頼・返答・結論を見る →</a></div>
+          {aiBoard.length > 0 ? <ul>{aiBoard.map((event,i) => <li key={event.at + ':' + i}>
+            <strong>{event.actor}</strong> <time dateTime={event.at}>{fmtJst(event.at,true)}</time>
+            <span>{event.message}</span>
+          </li>)}</ul> : <p>{control.data?.authenticated ? '新しい連絡ログはありません。過去の議論は上のリンクから開けます。' : '連絡ログと議論の本文は本人接続後に表示します。'}</p>}
+        </section>
         <JobsPanel data={control.data ?? null} connected={connected} onConnect={() => setConnectOpen(true)} />
-        <p><a className="th-btn" href="#discuss">タスク別のAI議論を開く</a></p>
         <TokenUsagePanel />
         <details className="ops-expanded">
           <summary>☷ 旧インベントリ（10/20時点の固定データ・名前非表示）・リポジトリ一覧を開く <span>{totals.total} 件</span></summary>
