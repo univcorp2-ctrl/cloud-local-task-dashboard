@@ -4,7 +4,7 @@ import AiDiscussion from './AiDiscussion';
 import AiWorkProgress from './AiWorkProgress';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); history.replaceState(null,'','#discuss'); });
 const id='5d2f3c3d-08be-4dc6-b040-00277b110011';
-const agents=['muse','antigravity','claude-duet','dot'].map(id=>({id,configured:false,lastSeen:null,lastReply:null}));
+const agents=['muse','antigravity','claude-duet','ollama','dot'].map(id=>({id,configured:false,lastSeen:null,lastReply:null}));
 it('requires owner sign-in rather than fake results', async () => {
   vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('{}',{status:401})));
   const connect=vi.fn();
@@ -22,6 +22,7 @@ it('starts the selected task only with explicit sharing and displays the actual 
       const parsed=JSON.parse(String(opts.body));
       expect(parsed.taskId).toBe(id);
       expect(parsed.reviewed).toBe(true);
+      expect(parsed.participants).toContain('ollama');
       discussions=[{id:parsed.id,task_id:id,title:'対象タスク',brief:parsed.brief,created_at:'2026-12-17T01:00:00Z',expires_at:'2099-12-18T01:00:00Z',stopped_at:null,turns:[{position:0,agent:'dot',role:'結論',reply:'検証条件を比較する',replied_at:'2026-12-17T01:01:00Z',evidence_id:'test-evidence'}]}];
       return Response.json({id:parsed.id});
     }
@@ -33,10 +34,13 @@ it('starts the selected task only with explicit sharing and displays the actual 
   await screen.findByRole('option',{name:'対象タスク'});
   fireEvent.change(screen.getByLabelText('対象のタスク'),{target:{value:id}});
   fireEvent.change(screen.getByLabelText('各AIに共有する論点'),{target:{value:'前提は架空です'}});
+  const ollama=screen.getByRole('checkbox',{name:/Ollama/});
+  expect(ollama).not.toBeChecked();
+  fireEvent.click(ollama);
   const start=screen.getByRole('button',{name:'議論を開始'});
   expect(start).toBeDisabled();
   fireEvent.click(screen.getByText('AIの接続状況と設定'));
-  expect(within(screen.getByRole('list',{name:'各AIの実接続状況'})).getAllByText(/未接続/)).toHaveLength(4);
+  expect(within(screen.getByRole('list',{name:'各AIの実接続状況'})).getAllByText(/未接続/)).toHaveLength(5);
   fireEvent.click(screen.getByLabelText(/タスク名・論点・議論中の発言を/));
   fireEvent.click(start);
   expect((await screen.findAllByText('検証条件を比較する')).some(node => node.closest('.ai-debate-outcome'))).toBe(true);

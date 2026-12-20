@@ -1,5 +1,5 @@
 import { jsonResponse } from '../../_lib/auth';
-import { bounded, errorResponse as err, hashToken, readBody, validAgent, validId } from '../../_lib/discussion';
+import { bounded, errorResponse as err, hashToken, maxDiscussionTurns, readBody, validAgent, validId } from '../../_lib/discussion';
 
 interface Env { HIRO_DATA?: D1Database }
 type Job = { discussion_id: string; position: number; role: string; title: string; brief: string };
@@ -19,6 +19,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     const id = identity.id;
     const body = await readBody(request);
     if (!body) return err('invalid_body', 400);
+    if (body.expectedAgent !== undefined && body.expectedAgent !== id) return err('unexpected_agent', 403);
     const now = new Date();
     const ts = now.toISOString();
     const authorized = 'EXISTS (SELECT 1 FROM tcc_discussion_agents WHERE id=? AND token_hash=?)';
@@ -34,7 +35,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
       const history = await db.prepare('SELECT agent,reply,replied_at FROM tcc_discussion_turns WHERE discussion_id=? AND position<? ORDER BY position').bind(job.discussion_id, job.position).all();
       return jsonResponse({ agent: id, job: { ...job, claim, claimUntil: until, previous: history.results ?? [] } });
     }
-    if (body.action !== 'reply' || !validId(body.id) || !validId(body.claim) || typeof body.position !== 'number' || !Number.isInteger(body.position) || body.position < 0 || body.position > 7) return err('invalid_reply', 400);
+    if (body.action !== 'reply' || !validId(body.id) || !validId(body.claim) || typeof body.position !== 'number' || !Number.isInteger(body.position) || body.position < 0 || body.position >= maxDiscussionTurns) return err('invalid_reply', 400);
     const reply = bounded(body.reply, 3500);
     const evidence = bounded(body.evidenceId, 150);
     if (!reply || !evidence) return err('reply_and_receipt_required', 400);

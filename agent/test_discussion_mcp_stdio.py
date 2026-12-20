@@ -61,6 +61,18 @@ class DiscussionMcp(unittest.TestCase):
         job["previous"] = []
         self.assertEqual(invoke("discussion_poll",{},send),(True,{"error":"invalid_upstream_response"}))
 
+    def test_ollama_identity_and_tenth_turn_are_supported(self):
+        history = [{"agent":"ollama","reply":"synthetic answer","replied_at":"2026-12-20T07:00:00Z"}] * 9
+        job = {"discussion_id":ID,"position":9,"role":"review","title":"test","brief":"fictional","claim":CLAIM,
+               "claimUntil":"2026-12-20T07:10:00Z","previous":history}
+        poll = Mock(return_value={"agent":"ollama","job":job})
+        self.assertEqual(invoke("discussion_poll",{},poll),(False,{"agent":"ollama","job":job}))
+        response = Mock(return_value={"ok":True})
+        args = {"id":ID,"position":9,"claim":CLAIM,"reply":"synthetic answer","evidenceId":"test-only"}
+        self.assertEqual(invoke("discussion_reply",args,response)[0],False)
+        self.assertEqual(invoke("discussion_reply",{**args,"position":10},response)[0],True)
+        response.assert_called_once_with({"action":"reply",**args})
+
     def test_reply_binding_and_transport_retry_passthrough(self):
         sent = Mock(return_value={"ok":True,"ignored":"private"})
         args = {"id":ID,"position":1,"claim":CLAIM,"reply":"根拠","evidenceId":"client-run-1"}
@@ -68,7 +80,7 @@ class DiscussionMcp(unittest.TestCase):
         self.assertEqual(result,(False,{"ok":True}))
         self.assertEqual(invoke("discussion_reply",args,sent),result)
         self.assertEqual([c.args[0] for c in sent.call_args_list],[{"action":"reply",**args}]*2)
-        for bad in ({"position":True},{"position":8},{"id":"nope"},{"action":"poll"},{"claim":"wrong"},
+        for bad in ({"position":True},{"position":10},{"id":"nope"},{"action":"poll"},{"claim":"wrong"},
                     {"reply":KEY},{"reply":"📌"*1751},{"evidenceId":""},{"evidenceId":KEY}):
             self.assertTrue(invoke("discussion_reply",{**args,**bad},sent)[0])
         self.assertEqual(sent.call_count,2)

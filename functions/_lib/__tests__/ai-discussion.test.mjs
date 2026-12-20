@@ -47,6 +47,35 @@ describe('task-bound AI discussion', () => {
     expect((await a(token,{action:'poll'})).status).toBe(401);
     expect((await o({action:'pair',agent:'made-up'})).status).toBe(400);
   });
+  it('registers an independent Ollama device and records its real API path in a 10-turn plan', async () => {
+    const {o,a,pair,create}=setup();
+    const order=['muse','antigravity','claude-duet','ollama','dot'];
+    const keys={};
+    const localTestKey='ad_'+'b'.repeat(64);
+    const hashBuffer=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(localTestKey));
+    const fingerprint=Buffer.from(hashBuffer).toString('hex');
+    expect((await o({action:'register-device',agent:'ollama',fingerprint},privateEnv.TCC_AGENT_TOKEN)).status).toBe(403);
+    expect((await o({action:'register-device',agent:'ollama',fingerprint})).status).toBe(201);
+    for (const name of order) keys[name]=name==='ollama'?localTestKey:await pair(name);
+    const id=await create(order,2);
+    expect((await a(keys.muse,{action:'poll',expectedAgent:'ollama'})).status).toBe(403);
+    expect((await (await a(keys.ollama,{action:'poll'})).json()).job).toBeNull();
+    for (let p=0;p<10;p++) {
+      const name=order[p%5];
+      const {agent:who,job}=await (await a(keys[name],{action:'poll',expectedAgent:name})).json();
+      expect(who).toBe(name);
+      expect(job).toMatchObject({discussion_id:id,position:p});
+      if (p===4) expect(job.previous[3]).toMatchObject({agent:'ollama',reply:'synthetic answer 3'});
+      const body={action:'reply',id,position:p,claim:job.claim,reply:'synthetic answer '+p,evidenceId:'ollama-path-test-'+p};
+      expect((await a(keys[order[(p+1)%5]],body)).status).toBe(409);
+      expect((await a(keys[name],body)).status).toBe(200);
+    }
+    const view=await (await o()).json();
+    expect(view.discussions[0].turns).toHaveLength(10);
+    expect(view.agents.find(a=>a.id==='ollama')).toMatchObject({configured:true,lastReply:expect.any(String)});
+    await o({action:'revoke',agent:'ollama'});
+    expect((await a(localTestKey,{action:'poll'})).status).toBe(403);
+  });
   it('exchanges two rounds through four scoped clients, records an ordered history, and handles retried replies', async () => {
     const {o,a,pair,create}=setup();
     const order=['muse','antigravity','claude-duet','dot'];
@@ -67,7 +96,9 @@ describe('task-bound AI discussion', () => {
       expect((await a(k,body)).status).toBe(200);
     }
     const {agents,discussions}=await (await o()).json();
-    expect(agents.every(i=>i.lastSeen&&i.lastReply)).toBe(true);
+    expect(agents.filter(i=>i.configured).map(i=>i.id)).toEqual(order);
+    expect(agents.filter(i=>i.configured).every(i=>i.lastSeen&&i.lastReply)).toBe(true);
+    expect(agents.find(i=>i.id==='ollama')).toEqual({id:'ollama',configured:false,lastSeen:null,lastReply:null});
     expect(discussions[0].turns.map(t=>t.reply)).toEqual(Array.from({length:8},(_,p)=>'answer '+p));
     expect(discussions[0].turns[0]).not.toHaveProperty('claim');
   });
