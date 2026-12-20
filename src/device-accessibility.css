@@ -72,3 +72,58 @@
   .tcc-home-nav > :is(a,div) { padding:.44rem .7rem; }
   .app-shell main { padding-bottom:calc(65px + env(safe-area-inset-bottom)); }
 }
+
+.tcc-quota-toggle { display:none; }
+.tcc-quota-readout { min-width:0; }
+.jobs-list > .job { display:block; }
+.jobs-list > .job > summary.job-main { list-style:none; cursor:pointer; display:grid; grid-template-columns:max-content minmax(0,1fr) 1rem; gap:.45rem; align-items:center; min-height:44px; }
+.jobs-list > .job > summary.job-main::-webkit-details-marker { display:none; }
+.jobs-list > .job > summary.job-main strong { grid-column:1 / 3; grid-row:2; font-size:1.17rem; line-height:1.4; white-space:normal; overflow-wrap:anywhere; }
+.jobs-list > .job > summary.job-main::after { grid-area:1 / 3 / 3 / 4; content:''; width:.55rem; height:.55rem; border:solid #475569; border-width:0 2px 2px 0; transform:rotate(45deg); }
+.jobs-list > .job[open] > summary.job-main::after { transform:rotate(225deg); }
+.jobs-list > .job > summary.job-main .job-plat { justify-self:start; white-space:normal; }
+.job-details { display:grid; gap:.5rem; margin-top:.55rem; padding-top:.55rem; border-top:1px solid #cbd5e1; }
+.job-details .job-note { margin:0; white-space:normal; overflow-wrap:anywhere; }
+.job-technical { min-width:0; }
+.job-technical > summary { cursor:pointer; color:#344966; min-height:44px; align-content:center; }
+.job-source-link { color:#17488c; font-weight:700; overflow-wrap:anywhere; }
+
+@media (max-width:600px) {
+  .app-shell { --tcc-reading:1.20rem; --tcc-secondary:1.06rem; --tcc-title:1.54rem; }
+  .app-shell .topbar.tcc-compact,.app-shell .tabbar { transition:transform .20s ease, opacity .18s ease; }
+  .app-shell.tcc-bars-hidden .topbar.tcc-compact:not(:has(:focus-visible)) { transform:translateY(calc(-100% - env(safe-area-inset-top) - 12px)); opacity:0; pointer-events:none; }
+  .app-shell.tcc-bars-hidden .tabbar:not(:has(:focus-visible)) { transform:translateY(calc(100% + env(safe-area-inset-bottom) + 12px)); opacity:0; pointer-events:none; }
+  .app-shell .tcc-compact .topbar-right { justify-content:flex-start; align-items:center; gap:.4rem; }
+  .app-shell .topbar .topbar-title p:last-child { display:none; }
+  .tcc-quota-toggle { display:inline-block; min-height:44px; padding:.35rem .75rem; border-radius:.55rem; border:1px solid #b9c9da; background:#fff; color:#173751; font-size:1.02rem; font-weight:700; }
+  .tcc-quota-readout { display:none; }
+  .tcc-quota-readout.is-open { display:block; order:3; flex-basis:100%; }
+  .app-shell main .jobs-list > .job > summary.job-main strong,.app-shell main .bg-task-item .bg-task-name,.app-shell main .th-title { font-size:1.32rem; font-weight:750; line-height:1.42; }
+  .app-shell main .job-details :is(.job-meta,.job-note,.job-technical,.job-source-link,.job-cost em) { font-size:1.12rem; line-height:1.62; color:#34465d; }
+  .app-shell main .job-main :is(.job-pill,.job-plat) { font-size:1rem; line-height:1.36; }
+  .app-shell main :is(.th-main p,.th-task-meta,.bg-task-dl>div,.bg-task-sub,.bg-token-panel p,.ai-debate-text,.ai-debate-outcome p) { font-size:1.12rem; line-height:1.55; }
+  .app-shell main :is(.th-btn,.bg-filter-chips button,.bg-view-toggle button,.bg-refresh-btn){ min-height:44px; font-size:1.05rem; }
+  .app-shell .tcc-primary-tabs a { font-size:.98rem; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .app-shell .topbar.tcc-compact,.app-shell .tabbar { transition:none; }
+}
+
+.tcc-comms-peek { padding:.8rem 1rem; background:#f4f8ff; border:1px solid #bfd3ea; border-radius:.75rem; margin:0 0 1rem; color:#203650; }
+.tcc-comms-heading { display:flex; flex-wrap:wrap; gap:.5rem .9rem; align-items:center; justify-content:space-between; }
+.tcc-comms-heading h2 { margin:0; font-size:1.32rem; line-height:1.35; }
+.tcc-comms-heading a { display:inline-flex; align-items:center; }
+.tcc-comms-peek > p { margin:.5rem 0 0; font-size:var(--tcc-secondary); }
+.tcc-comms-peek ul { list-style:none; margin:.55rem 0 0; padding:0; display:grid; gap:.45rem; }
+.tcc-comms-peek li { border-top:1px solid #c9d9eb; padding-top:.35rem; font-size:var(--tcc-reading); overflow-wrap:anywhere; }
+.tcc-comms-peek li time { font-size:var(--tcc-secondary); color:#43556c; }
+.tcc-comms-peek li span { display:block; }
+@media (max-width:600px) {
+  .app-shell main :is(.jobs-panel .ov-more,.jobs-panel .ov-note,.jobs-tiles small,.jobs-tiles>div>span,.th-hint,.th-who,.th-status,.pg-meta,.dev-subtitle) {
+    font-size:1.02rem; line-height:1.48; overflow-wrap:anywhere;
+  }
+  .app-shell main .jobs-tiles { gap:.6rem; }
+  .app-shell main .jobs-tiles>div { min-width:0; }
+  .app-shell main .jobs-tiles small { white-space:normal; }
+  .app-shell .tcc-compact .refresh-button { min-height:44px; font-size:1rem; padding:.3rem .65rem; }
+}

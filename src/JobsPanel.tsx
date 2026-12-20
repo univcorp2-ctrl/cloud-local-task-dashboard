@@ -46,12 +46,13 @@ export function useJobRows(data: ControlSnapshot | null): JobRow[] {
 
 function JobCard({ j }: { j: JobRow }) {
   return (
-    <article className={`job s-${STATUS[j.status][1]}${j.enabled ? '' : ' off'}`}>
-            <div className="job-main">
+    <details className={`job s-${STATUS[j.status][1]}${j.enabled ? '' : ' off'}`}>
+            <summary className="job-main">
               <span className={`job-pill s-${STATUS[j.status][1]}`}>{STATUS[j.status][0]}</span>
               <span className="job-plat">{PLATFORM[platformOf(j)] ?? j.platform}</span>
-              <strong title={j.name}>{j.link ? <a href={j.link} target="_blank" rel="noopener noreferrer">{j.name}</a> : j.name}</strong>
-            </div>
+              <strong title={j.name}>{j.name}</strong>
+            </summary>
+            <div className="job-details">
             <div className="job-meta">
               <span>⏱ {j.scheduleLabel || j.schedule || '—'}{j.oneShot ? '（1回）' : ''}</span>
               <span>前回 {j.lastRunAt ? `${fmtJst(j.lastRunAt, true)}（${ago(j.lastRunAt)}${j.durationSeconds !== null ? `・${dur(j.durationSeconds)}` : ''}）` : '—'}</span>
@@ -64,8 +65,10 @@ function JobCard({ j }: { j: JobRow }) {
               <em>週枠 {j.quotaPt ?? '—'}pt（{PLATFORM[j.platform]}全体の{j.sharePct ?? '—'}%・推定）</em>
             </div>}
             <p className="job-note">{j.usage ? `トークン ${j.usage.tokens.toLocaleString('ja-JP')}（${j.usage.quality==='measured'?'実測':j.usage.quality==='estimated'?'推定':j.usage.quality==='self_reported'?'自己申告':'計測区分不明'}）｜同一取得範囲の比率 ${j.usage.share===null?'未計測':j.usage.share.toFixed(1)+'%'}｜${j.usage.window}・${fmtJst(j.usage.observedAt,true)}時点` : 'トークン数・全体比：未計測'}</p>
-            {j.note && <p className="job-note">{j.note}</p>}
-          </article>
+            {j.link && <a className="job-source-link" href={j.link} target="_blank" rel="noopener noreferrer">元のタスクを開く ↗</a>}
+            {j.note && <details className="job-technical"><summary>技術ログを開く</summary><p className="job-note">{j.note}</p></details>}
+            </div>
+          </details>
   );
 }
 
