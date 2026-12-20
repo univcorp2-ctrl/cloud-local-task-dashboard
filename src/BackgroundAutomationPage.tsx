@@ -12,11 +12,11 @@ import {
 import BackgroundTokenShare from './BackgroundTokenShare';
 import './background-automation.css';
 
-type FilterMode = 'all' | 'attention' | 'running' | 'handoff';
+type FilterMode = 'all' | 'attention' | 'running' | 'handoff' | 'covered';
 type ViewMode = 'cards' | 'table';
 
-function StatusBadge({ status }: { status: BgStatus }) {
-  return <span className={`bg-badge st-${status}`}>{STATUS_LABEL[status]}</span>;
+function StatusBadge({ status, label }: { status: BgStatus; label?: string }) {
+  return <span className={`bg-badge st-${status}`}>{label || STATUS_LABEL[status]}</span>;
 }
 
 function TaskItemCard({ row }: { row: BackgroundTaskRow }) {
@@ -26,7 +26,7 @@ function TaskItemCard({ row }: { row: BackgroundTaskRow }) {
       <summary className="bg-task-head">
         <strong className="bg-task-name">{row.name}</strong>
         <div className="bg-task-badges">
-          <StatusBadge status={row.status} />
+          <StatusBadge status={row.status} label={row.coverage?.label} />
           <span className="bg-owner-chip" style={{ background: owner.softBg, color: owner.color, borderColor: owner.border }}>
             {owner.label}
           </span>
@@ -44,11 +44,11 @@ function TaskItemCard({ row }: { row: BackgroundTaskRow }) {
           <dd>{row.statusDetail}</dd>
         </div>
         <div>
-          <dt>前回</dt>
+          <dt>{row.previousOwner ? '旧実行の前回' : '前回'}</dt>
           <dd className={`res-${row.lastRunOk}`}>{row.lastRunText}</dd>
         </div>
         <div>
-          <dt>次回</dt>
+          <dt>{row.coverage ? 'Dotsの予定' : '次回'}</dt>
           <dd>{row.nextRunText}</dd>
         </div>
         {row.followupOwner && (
@@ -61,7 +61,8 @@ function TaskItemCard({ row }: { row: BackgroundTaskRow }) {
         )}
       </dl>
 
-      {row.previousOwner && <p className="bg-task-sub">担当：Dots。旧実行元の停止・失敗は履歴です。<a href="https://app.notion.com/p/43210562e58b814180e7f407e6abcdab">引き継ぎの実行状況</a></p>}
+      {row.coverage && <p className="bg-task-sub">{row.coverage.scope}</p>}
+      {row.previousOwner && <p className="bg-task-sub">旧Claudeの履歴：{row.legacyStatus}（{row.legacySchedule}）。</p>}
       {row.ownerNote && <p className="bg-task-sub">担当メモ: {row.ownerNote}</p>}
       {row.note && <p className="bg-task-sub">{row.note}</p>}
       </div>
@@ -92,6 +93,7 @@ export default function BackgroundAutomationPage({
     if (filter === 'attention') return row.needsAttention;
     if (filter === 'running') return row.status === 'running';
     if (filter === 'handoff') return row.status === 'handoff';
+    if (filter === 'covered') return row.status === 'covered';
     return true;
   };
 
@@ -147,7 +149,7 @@ export default function BackgroundAutomationPage({
             {summary.attentionRows.map((row) => (
               <li key={row.id} className={`st-${row.status}`}>
                 <div className="bg-alert-row-head">
-                  <StatusBadge status={row.status} />
+                  <StatusBadge status={row.status} label={row.coverage?.label} />
                   <span className="bg-owner-chip" style={{ color: OWNER_META[row.owner].color, background: OWNER_META[row.owner].softBg }}>{OWNER_META[row.owner].label}</span>
                   <strong>{row.name}</strong>
                 </div>
@@ -164,7 +166,7 @@ export default function BackgroundAutomationPage({
       {/* 2. 担当AI別の本数サマリー */}
       <section className="bg-owner-overview" aria-label="担当AI別の本数">
       <h2>担当AIで探す</h2>
-      <p className="bg-owner-intro"><strong>ClaudeからDotsへ担当変更。</strong>旧実行元の停止・失敗は履歴として残します。Dotsの実行確認とは別です。 <a href="https://app.notion.com/p/43210562e58b814180e7f407e6abcdab">引き継ぎ台帳</a></p>
+      <p className="bg-owner-intro"><strong>「Dotsで定期確認」は、引き継ぎ先の予定を確認済み。</strong> 現在の実行中・成功や、旧Claudeの停止履歴とは別です。 <a href="https://app.notion.com/p/43210562e58b814180e7f407e6abcdab">引き継ぎ台帳</a></p>
       <div className="bg-owner-summary">
         {OWNER_ORDER.filter(ownerId => ownerId !== 'claude').map((ownerId) => {
           const meta = OWNER_META[ownerId];
@@ -173,6 +175,7 @@ export default function BackgroundAutomationPage({
           const standbyCount = allForOwner.length - primary.length;
           const runningCount = primary.filter((r) => r.status === 'running').length;
           const handoffCount = primary.filter((r) => r.status === 'handoff').length;
+          const coveredCount = primary.filter((r) => r.status === 'covered').length;
           const issueCount = primary.filter((r) => r.needsAttention).length;
           const selected = ownerFilter === ownerId;
           const unconnected = allForOwner.length === 0 && (ownerId === 'muse' || ownerId === 'dots') &&
@@ -201,6 +204,7 @@ export default function BackgroundAutomationPage({
                   ? `停止・廃止対象`
                   : [
                     `稼働 ${runningCount}`,
+                    coveredCount ? `巡回 ${coveredCount}` : '',
                     handoffCount ? `待 ${handoffCount}` : '',
                     issueCount ? `異常 ${issueCount}` : '',
                     standbyCount ? `予備 ${standbyCount}` : '',
@@ -220,6 +224,7 @@ export default function BackgroundAutomationPage({
             ['all', `すべて (${summary.counts.total})`],
             ['attention', `停止・失敗 (${summary.attentionRows.length})`],
             ['running', `稼働中 (${summary.counts.running})`],
+            ['covered', `Dotsで定期確認 (${summary.counts.covered})`],
             ['handoff', `引き継ぎ待ち (${summary.counts.handoff})`],
           ] as Array<[FilterMode, string]>).map(([mode, label]) => (
             <button
@@ -346,7 +351,7 @@ export default function BackgroundAutomationPage({
                     </td>
                     <td data-label="実行時刻">{row.scheduleJst}</td>
                     <td data-label="状態">
-                      <StatusBadge status={row.status} />
+                      <StatusBadge status={row.status} label={row.coverage?.label} />
                       <small>{row.statusDetail}</small>
                     </td>
                     <td data-label="前回" className={`res-${row.lastRunOk}`}>{row.lastRunText}</td>

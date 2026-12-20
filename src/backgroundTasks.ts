@@ -1,7 +1,7 @@
 import { fmtJst, type ControlSnapshot, type JobItem, type JobsRecord } from './controlState';
 
 export type OwnerAi = 'claude' | 'antigravity' | 'codex' | 'dots' | 'muse' | 'retired';
-export type BgStatus = 'failed' | 'stopped' | 'handoff' | 'running';
+export type BgStatus = 'failed' | 'stopped' | 'handoff' | 'running' | 'covered' | 'expired';
 
 export interface OwnerMeta {
   id: OwnerAi;
@@ -63,6 +63,8 @@ export const STATUS_LABEL: Record<BgStatus, string> = {
   stopped: '停止中',
   handoff: '引き継ぎ待ち',
   running: '稼働中',
+  covered: 'Dotsで定期確認',
+  expired: '旧タスク期限終了',
 };
 
 export interface BackgroundTaskRow {
@@ -71,6 +73,9 @@ export interface BackgroundTaskRow {
   owner: OwnerAi;
   ownerNote: string | null;
   previousOwner?: 'claude';
+  legacyStatus?: string;
+  legacySchedule?: string;
+  coverage?: { label: string; schedule: string; scope: string };
   scheduleJst: string;
   status: BgStatus;
   statusDetail: string;
@@ -95,6 +100,7 @@ export interface BackgroundSummary {
     failed: number;
     stopped: number;
     standby: number;
+    covered: number;
   };
   sources: Array<{ source: string; label: string; observedAt: string; count: number }>;
 }
@@ -181,11 +187,36 @@ const RETIRED_WIN_HINTS: Record<string, string> = {
   'Upwork受注フォロー': 'AGY-upwork-follow',
 };
 
+// Explicitly verified replacement schedules, not inferred from the old task state.
+// This roster records the scheduled scope; it does not certify the last execution.
+const COVERAGE_CHECKED_JST = '2026/12/20';
+function verifiedCoverage(name: string): BackgroundTaskRow['coverage'] {
+  const key = name.normalize('NFKC').replace(/\s/g, '').replace(/^【裏方】/, '');
+  if (/^物件深掘り調査(?:\(|$)/.test(key)) return {
+    label:'Dotsで定期確認', schedule:'毎日 08:10 JST', scope:'既存上位候補の根拠・採算・融資・出口の差分を確認。並行中の案件は二重実行しません。',
+  };
+  if (/^DB統合の週次点検(?:\(|$)/.test(key)) return {
+    label:'Dotsで週次点検', schedule:'月曜 08:10 JST', scope:'マスタータスクDBの不整合を読み取り点検。自動変更・削除は対象外。',
+  };
+  if (/^物件資料のDrive自動保存(?:\(|$)/.test(key)) return {
+    label:'Dotsで資料確認・保存', schedule:'10:50／15:50／20:50 JST', scope:'既存巡回で対象物件の資料を照合し、対象原本だけ保存。新規の資料請求は対象外。',
+  };
+  if (/^幸手・土屋様の返信ウォッチ(?:\(|$)/.test(key)) return {
+    label:'Dotsで返信監視', schedule:'3時間ごとの :20 JST', scope:'対象物件の床面積・建築確認の返信だけを読み取り。再照会はしません。',
+  };
+  if (/^買付4件\([^)]*みずほ台[^)]*行田[^)]*青梅[^)]*上溝[^)]*\)の返信ウォッチ(?:\(|$)/.test(key)) return {
+    label:'Dotsで返信監視', schedule:'対象1件は11:30／16:30 JST。他の2件は各既存枠。', scope:'上溝は交渉終了で監視対象外。みずほ台の値下げ等は読み取り、行田・青梅は既存の個別監視を継続。',
+  };
+  return undefined;
+}
+
 const STATUS_RANK: Record<BgStatus, number> = {
   failed: 0,
   stopped: 1,
   handoff: 2,
   running: 3,
+  covered: 4,
+  expired: 5,
 };
 
 export function buildBackgroundSummary(data: ControlSnapshot | null): BackgroundSummary {
@@ -415,15 +446,23 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
   // A reassignment is not proof that the old scheduler stopped or that Dots executed.
   const sortedAll = sortRows(rows.map(row => {
     if (row.owner !== 'claude') return row;
-    const wasRunning = row.status === 'running';
+    const coverage = verifiedCoverage(row.name);
+    const expired = /格安M&A候補ハンター.*12\/15まで/.test(row.name.normalize('NFKC'));
     return {
       ...row,
       owner: 'dots' as const,
       previousOwner: 'claude' as const,
-      status: wasRunning ? 'handoff' as const : row.status,
-      statusDetail: '旧実行元（Claude）の記録：' + row.statusDetail.replace('（Claude無効）',''),
+      status: expired ? 'expired' as const : coverage ? 'covered' as const : 'handoff' as const,
+      statusDetail: expired ? '旧Claude枠は12/15で期限終了。Dotsの公開情報調査を別枠で試行（平日14:00 JST、12/21開始、1/8まで）。'
+        : coverage ? '既存のDots巡回を確認済み（' + COVERAGE_CHECKED_JST + '）。個別の実行中・成功を示すものではありません。'
+        : 'Dotsの実行枠は未確認。旧Claudeの記録は詳細に表示します。',
+      legacyStatus: row.statusDetail,
+      legacySchedule: row.scheduleJst,
+      coverage,
       lastRunText: row.lastRunOk === 'none' && row.lastRunText === '未実行' ? row.lastRunText : '旧実行：' + row.lastRunText,
-      nextRunText: 'Dotsの個別実行は台帳で確認',
+      scheduleJst: coverage?.schedule || '—',
+      nextRunText: expired ? '—' : coverage?.schedule || 'Dotsの個別実行は台帳で確認',
+      needsAttention: false,
       ownerNote: null,
       followupOwner: 'Dots',
     };
@@ -456,6 +495,7 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
       failed: primaryRows.filter((r) => r.status === 'failed').length,
       stopped: primaryRows.filter((r) => r.status === 'stopped' && r.owner !== 'retired').length,
       standby: sortedAll.filter((r) => r.isStandby).length,
+      covered: primaryRows.filter((r) => r.status === 'covered').length,
     },
     sources: relevantSources,
   };
