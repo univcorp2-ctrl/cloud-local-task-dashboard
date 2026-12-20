@@ -80,7 +80,7 @@ class DiscussionMcp(unittest.TestCase):
         self.assertEqual(result,(False,{"ok":True}))
         self.assertEqual(invoke("discussion_reply",args,sent),result)
         self.assertEqual([c.args[0] for c in sent.call_args_list],[{"action":"reply",**args}]*2)
-        for bad in ({"position":True},{"position":8},{"id":"nope"},{"action":"poll"},{"claim":"wrong"},
+        for bad in ({"position":True},{"position":10},{"id":"nope"},{"action":"poll"},{"claim":"wrong"},
                     {"reply":KEY},{"reply":"📌"*1751},{"evidenceId":""},{"evidenceId":KEY}):
             self.assertTrue(invoke("discussion_reply",{**args,**bad},sent)[0])
         self.assertEqual(sent.call_count,2)
