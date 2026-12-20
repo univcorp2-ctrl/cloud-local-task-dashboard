@@ -794,3 +794,9 @@ td.fu-active { color: #1d4ed8; font-weight: 800; }
 .bg-token-tasks .bg-token-label { align-items: start; }
 .bg-token-tasks .bg-token-label span { overflow-wrap: anywhere; }
 .bg-token-tasks .bg-token-label strong { white-space: nowrap; }
+
+/* A confirmed replacement schedule is not a live run. */
+.bg-task-item.st-covered { border-left-color: #0284c7; background: #f8fcff; }
+.bg-task-item.st-expired { border-left-color: #94a3b8; background: #f8fafc; }
+.bg-badge.st-covered { color: #075985; background: #e0f2fe; }
+.bg-badge.st-expired { color: #475569; background: #e2e8f0; }

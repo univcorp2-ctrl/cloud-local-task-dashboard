@@ -276,3 +276,30 @@ it('keeps task details collapsed until selected and shows Muse separately', () =
   expect(disclosure.closest('details')).toHaveAttribute('open');
   expect(screen.getByRole('region', { name: 'Muse 担当タスク' })).toHaveTextContent('実行データは未取得');
 });
+
+
+it('separates verified Dots schedules, old Claude history, and expired work', () => {
+  const old = sampleState.jobs![0].items[0];
+  const jobs = [
+    {...old, id:'cover-j05', name:'【裏方】物件 深掘り調査（毎朝05:17・見なくてOK）', enabled:false, status:'paused' as const},
+    {...old, id:'cover-j07', name:'【裏方】DB統合の週次点検（月曜・見なくてOK）', enabled:false, status:'paused' as const},
+    {...old, id:'cover-j10', name:'物件資料のDrive自動保存（毎日10:41・15:41・20:41）', enabled:false, status:'paused' as const},
+    {...old, id:'cover-j11', name:'幸手・土屋様の返信ウォッチ（床面積・建築確認）', enabled:false, status:'paused' as const},
+    {...old, id:'cover-buy', name:'買付4件（みずほ台・行田・青梅・上溝）の返信ウォッチ', enabled:false, status:'paused' as const},
+    {...old, id:'expired-ma', name:'【攻め】格安M&A候補ハンター（毎日9:17・12/15まで）', enabled:false, status:'paused' as const},
+    {...old, id:'unknown-claude', name:'動作未確認の旧ジョブ', enabled:false, status:'failed' as const},
+  ];
+  const snapshot = {...sampleState,jobs:[{...sampleState.jobs![0],items:jobs}]};
+  const summary = buildBackgroundSummary(snapshot);
+  expect(summary.counts).toMatchObject({covered:5,running:0,failed:0,stopped:0});
+  expect(summary.rows.find(r=>r.id.includes('cover-j05'))).toMatchObject({status:'covered',legacyStatus:'停止中（Claude無効）',coverage:{schedule:'毎日 08:10 JST'}});
+  expect(summary.rows.find(r=>r.id.includes('unknown-claude'))).toMatchObject({status:'handoff',legacyStatus:'直近の実行で失敗'});
+  expect(summary.rows.find(r=>r.id.includes('expired-ma'))?.status).toBe('expired');
+  render(<BackgroundAutomationPage data={snapshot} connected onConnect={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button',{name:'Dotsで定期確認 (5)'}));
+  const buy=screen.getByText(jobs[4].name);
+  expect(buy.closest('details')).toHaveTextContent('Dotsで返信監視');
+  fireEvent.click(buy);
+  expect(buy.closest('details')).toHaveTextContent('上溝は交渉終了で監視対象外');
+  expect(screen.queryByText(jobs[5].name)).not.toBeInTheDocument();
+});
