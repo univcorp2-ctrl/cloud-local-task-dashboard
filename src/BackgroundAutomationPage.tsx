@@ -62,7 +62,7 @@ function TaskItemCard({ row }: { row: BackgroundTaskRow }) {
       </dl>
 
       {row.coverage && <p className="bg-task-sub">{row.coverage.scope}</p>}
-      {row.previousOwner && <p className="bg-task-sub">旧Claudeの履歴：{row.legacyStatus}（{row.legacySchedule}）。</p>}
+      {row.previousOwner && <p className="bg-task-sub">{'旧' + OWNER_META[row.previousOwner].label + 'の履歴：'}{row.legacyStatus}（{row.legacySchedule}）。</p>}
       {row.ownerNote && <p className="bg-task-sub">担当メモ: {row.ownerNote}</p>}
       {row.note && <p className="bg-task-sub">{row.note}</p>}
       </div>
@@ -166,7 +166,7 @@ export default function BackgroundAutomationPage({
       {/* 2. 担当AI別の本数サマリー */}
       <section className="bg-owner-overview" aria-label="担当AI別の本数">
       <h2>担当AIで探す</h2>
-      <p className="bg-owner-intro"><strong>「Dotsで定期確認」は、引き継ぎ先の予定を確認済み。</strong> 現在の実行中・成功や、旧Claudeの停止履歴とは別です。 <a href="https://app.notion.com/p/43210562e58b814180e7f407e6abcdab">引き継ぎ台帳</a></p>
+      <p className="bg-owner-intro"><strong>「Dotsで定期確認」は、引き継ぎ先の予定を確認済み。</strong> 現在の実行中・成功や、引き継ぎ元の履歴とは別です。 <a href="https://app.notion.com/p/43210562e58b814180e7f407e6abcdab">引き継ぎ台帳</a></p>
       <div className="bg-owner-summary">
         {OWNER_ORDER.filter(ownerId => ownerId !== 'claude').map((ownerId) => {
           const meta = OWNER_META[ownerId];
