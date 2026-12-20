@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { authHeaders, useOwnerToken } from './controlState';
 import './ai-discussion.css';
 
-const labels = { muse: 'Muse', antigravity: 'Antigravity', 'claude-duet': 'Claude Duet', dot: 'Dot' } as const;
+const labels = { muse: 'Muse', antigravity: 'Antigravity', 'claude-duet': 'Claude Duet', ollama: 'Ollama', dot: 'Dot' } as const;
 type Agent = keyof typeof labels;
 type Connection = { id: Agent; configured: boolean; lastSeen: string | null; lastReply: string | null };
 type Turn = { position: number; agent: Agent; role: string; reply: string | null; replied_at: string | null; claim_until: string | null; evidence_id: string | null };
@@ -35,7 +35,7 @@ const timelineStamp = (v: string) => {
 const stamp = (v: string) => new Date(v).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
 const live = (v: string | null) => Boolean(v && Date.now() - Date.parse(v) < 5 * 60000);
 const state = (v: Discussion) => v.turns.length > 0 && v.turns.every(t => t.reply) ? '完了' : v.stopped_at ? '停止' : Date.parse(v.expires_at) <= Date.now() ? '期限切れ' : '進行中';
-const agentColors: Record<Agent, string> = { muse:'#0e7490', antigravity:'#1d4ed8', 'claude-duet':'#b45309', dot:'#6d28d9' };
+const agentColors: Record<Agent, string> = { muse:'#0e7490', antigravity:'#1d4ed8', 'claude-duet':'#b45309', ollama:'#166534', dot:'#6d28d9' };
 function DebateOutcome({ discussion }: { discussion: Discussion }) {
   const done = state(discussion) === '完了';
   const last = discussion.turns.at(-1);
@@ -73,7 +73,7 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
   const focusOnTopics = useRef(false);
   const [brief, setBrief] = useState('');
   const [allowed, setAllowed] = useState(false);
-  const [participants, setParticipants] = useState<Agent[]>(known);
+  const [participants, setParticipants] = useState<Agent[]>(() => known.filter(id => id !== 'ollama'));
   const [rounds, setRounds] = useState(1);
   const [requestId, setRequestId] = useState<string | null>(null);
   const [status, setStatus] = useState<'loading' | 'auth' | 'error' | 'ok'>('loading');
