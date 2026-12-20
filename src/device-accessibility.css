@@ -98,7 +98,7 @@
   .tcc-quota-toggle { display:inline-block; min-height:44px; padding:.35rem .75rem; border-radius:.55rem; border:1px solid #b9c9da; background:#fff; color:#173751; font-size:1.02rem; font-weight:700; }
   .tcc-quota-readout { display:none; }
   .tcc-quota-readout.is-open { display:block; order:3; flex-basis:100%; }
-  .app-shell main .job-main strong,.app-shell main .bg-task-item .bg-task-name,.app-shell main .th-title { font-size:1.32rem; font-weight:750; line-height:1.42; }
+  .app-shell main .jobs-list > .job > summary.job-main strong,.app-shell main .bg-task-item .bg-task-name,.app-shell main .th-title { font-size:1.32rem; font-weight:750; line-height:1.42; }
   .app-shell main .job-details :is(.job-meta,.job-note,.job-technical,.job-source-link,.job-cost em) { font-size:1.12rem; line-height:1.62; color:#34465d; }
   .app-shell main .job-main :is(.job-pill,.job-plat) { font-size:1rem; line-height:1.36; }
   .app-shell main :is(.th-main p,.th-task-meta,.bg-task-dl>div,.bg-task-sub,.bg-token-panel p,.ai-debate-text,.ai-debate-outcome p) { font-size:1.12rem; line-height:1.55; }
