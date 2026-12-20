@@ -118,3 +118,12 @@
 .tcc-comms-peek li { border-top:1px solid #c9d9eb; padding-top:.35rem; font-size:var(--tcc-reading); overflow-wrap:anywhere; }
 .tcc-comms-peek li time { font-size:var(--tcc-secondary); color:#43556c; }
 .tcc-comms-peek li span { display:block; }
+@media (max-width:600px) {
+  .app-shell main :is(.jobs-panel .ov-more,.jobs-panel .ov-note,.jobs-tiles small,.jobs-tiles>div>span,.th-hint,.th-who,.th-status,.pg-meta,.dev-subtitle) {
+    font-size:1.02rem; line-height:1.48; overflow-wrap:anywhere;
+  }
+  .app-shell main .jobs-tiles { gap:.6rem; }
+  .app-shell main .jobs-tiles>div { min-width:0; }
+  .app-shell main .jobs-tiles small { white-space:normal; }
+  .app-shell .tcc-compact .refresh-button { min-height:44px; font-size:1rem; padding:.3rem .65rem; }
+}
