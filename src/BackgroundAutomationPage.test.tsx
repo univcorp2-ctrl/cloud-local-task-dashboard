@@ -230,9 +230,10 @@ describe('BackgroundAutomationPage', () => {
   it('reconciles ledger, Claude, and PC tasks into owner cards and red alerts', () => {
     const summary = buildBackgroundSummary(sampleState);
     expect(summary.counts.failed).toBe(1);
-    expect(summary.counts.handoff).toBe(1);
+    expect(summary.counts.handoff).toBe(2);
     expect(summary.attentionRows.map((r) => r.name)).toContain('西成さん向け物件探し');
-    expect(summary.byOwner.claude.map((r) => r.name)).toContain('毎朝のビジョン確認');
+    expect(summary.byOwner.claude).toEqual([]);
+    expect(summary.byOwner.dots.find(r=>r.name==='毎朝のビジョン確認')).toMatchObject({previousOwner:'claude',status:'handoff',lastRunText:expect.stringContaining('旧実行：'),nextRunText:'Dotsの個別実行は台帳で確認'});
     expect(summary.byOwner.codex.map((r) => r.name)).toContain('Codex-Queue-Runner');
     expect(summary.byOwner.retired.map((r) => r.name)).toContain('代替投資・座組ハンター');
     const nishinari = summary.rows.find((r) => r.winTaskName === 'AGY-nishinari-hunter');
@@ -245,7 +246,8 @@ describe('BackgroundAutomationPage', () => {
     expect(screen.getAllByText(/AGY再実行OK（12\/18 10:10）/).length).toBeGreaterThan(0);
     expect(screen.getByLabelText('AI同士の連絡ボード')).toBeInTheDocument();
     expect(screen.getByText(/\[Antigravity\] AGY-gut-briefing｜成功｜再実行exit=0/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Claude 担当タスク')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Claude 担当タスク')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Dots 担当タスク')).toHaveTextContent('毎朝のビジョン確認');
     expect(screen.getByLabelText('Antigravity 担当タスク')).toBeInTheDocument();
     expect(screen.getByLabelText('Codex 担当タスク')).toBeInTheDocument();
     expect(screen.getByLabelText('Dots 担当タスク')).toBeInTheDocument();

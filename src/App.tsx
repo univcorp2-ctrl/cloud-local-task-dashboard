@@ -105,7 +105,6 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileBarsHidden, setMobileBarsHidden] = useState(false);
-  const [showQuota, setShowQuota] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
   const load = useCallback(async () => {
@@ -208,8 +207,7 @@ export default function App() {
           <button className="menu-button" onClick={() => setMenuOpen((value) => !value)} aria-label="メニューを開閉">☰</button>
           <div className="topbar-title"><p className="eyebrow">UNIFIED OPERATIONS</p><h1>{pageTitle[activePage][0]}</h1><p>{pageTitle[activePage][1]}</p></div>
           <div className="topbar-right">
-          <button className="tcc-quota-toggle" type="button" aria-controls="tcc-quota-readout" aria-expanded={showQuota} onClick={() => setShowQuota(x => !x)}>{showQuota ? 'AI利用枠を閉じる' : 'AI利用枠を表示'}</button>
-          <div id="tcc-quota-readout" className={showQuota ? 'tcc-quota-readout is-open' : 'tcc-quota-readout'}><QuotaStrip quotas={control.data?.quotas ?? null} /></div>
+          <div id="tcc-quota-readout" className="tcc-quota-readout"><QuotaStrip quotas={control.data?.quotas ?? null} /></div>
           {activePage === 'automation' && <div className="header-actions">
             <span className={loadError ? 'data-state warning' : 'data-state'}><i />{loadError ? '取得失敗' : 'データ接続済み'}</span>
             <button className="refresh-button" onClick={() => void load()} disabled={refreshing}>{refreshing ? '更新中…' : '↻ 更新'}</button>

@@ -1,7 +1,7 @@
 /* The phone view is a reading layout, not a scaled-down desktop. */
 @media (max-width: 700px) {
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-  .app-shell { --tcc-reading: 1.125rem; --tcc-secondary: 1rem; --tcc-title: 1.43rem; --phone-ink: #20344f; }
+  .app-shell { --tcc-reading: 1.0625rem; --tcc-secondary: .96875rem; --tcc-title: 1.43rem; --phone-ink: #20344f; }
   .app-shell main { margin-inline: 0; padding: 6px 10px calc(79px + env(safe-area-inset-bottom)); font-size: var(--tcc-reading); line-height: 1.62; }
   .app-shell main :is(p,li,dd,dt,label,legend,button,select,textarea,input:not([type=checkbox]),summary) {
     font-size: var(--tcc-reading); line-height: 1.52; overflow-wrap: anywhere;
@@ -18,7 +18,7 @@
   }
   .app-shell main :is(h2,.panel h2,.work-dashboard h2,.th-block-title,.dev-header h2) { font-size: 1.3125rem; line-height: 1.3; }
   .app-shell main :is(h3,.th-title,.cb-case-title,.bg-task-item .bg-task-name,.jobs-list > .job > summary.job-main strong,.work-task-title,.ai-topic-list a strong) {
-    font-size: 1.25rem; line-height: 1.4; overflow-wrap: anywhere;
+    font-size: 1.1875rem; line-height: 1.38; overflow-wrap: anywhere;
   }
   .app-shell main :is(.th-btn,.bg-filter-chips button,.bg-view-toggle button,.bg-refresh-btn,.th-filter button,.th-focusbar button,
     .work-view button,.work-mode button,.work-toolbar select,.filters select,.filters input,.job-technical summary,
@@ -35,8 +35,14 @@
   .app-shell .topbar .menu-button { width:44px; min-height:44px; font-size:1.3rem; }
   .app-shell .topbar .topbar-title p { display:none; }
   .app-shell .topbar.tcc-compact .topbar-title h1 { letter-spacing:0; }
-  .app-shell .tcc-compact .topbar-right { grid-column:2; margin:0; gap:5px; justify-content:flex-start; }
-  .app-shell .tcc-compact :is(.tcc-quota-toggle,.refresh-button) { min-height:44px; font-size:1.125rem; padding:3px 8px; }
+  .app-shell .tcc-compact .topbar-right { grid-column:1 / -1; margin:0; gap:4px; justify-content:flex-start; }
+  .app-shell .tcc-compact .tcc-quota-readout { display:block; flex:1 0 100%; min-width:0; }
+  .app-shell .tcc-compact .quota-strip { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; gap:4px; }
+  .app-shell .tcc-compact .quota-clock { grid-column:1/-1; }
+  .app-shell .tcc-compact .quota-week-chip { height:auto; max-height:none; min-width:0; }
+  .app-shell .tcc-compact .quota-week-name { white-space:normal; overflow-wrap:anywhere; }
+  .app-shell .tcc-compact .quota-details { grid-column:1/-1; }
+  .app-shell .tcc-compact .refresh-button { min-height:44px; font-size:1.125rem; padding:3px 8px; }
   .app-shell .tcc-compact .header-actions { margin:0; }
   .app-shell .tcc-compact .quota-week-name { font-size:1.125rem; }
   .app-shell .sidebar :is(.brand strong,.tcc-secondary-nav>summary,.sidebar-connect) { font-size:var(--tcc-secondary); }
@@ -60,12 +66,16 @@
   .app-shell main .ai-thread-reader > h3 { font-size:1.55rem; line-height:1.35; margin:0 2px; }
   .app-shell main .ai-debate-session { border:0; padding:0; gap:12px; }
   .app-shell main .ai-debate-session>header { padding:0 4px; }
-  .app-shell main .ai-thread-reader .ai-debate-text { font-size:1.1875rem; line-height:1.63; }
+  .app-shell main .ai-thread-reader .ai-debate-text { font-size:1.125rem; line-height:1.62; }
   .app-shell main .ai-thread-author strong { font-size:1.125rem; }
   .app-shell main .ai-debate-turns>li { padding:9px 10px; background:#fff; }
   .app-shell main .ai-debate-turns>li details { padding:0 8px; border-color:#acbfd6; background:#f6f9fd; }
   .app-shell main .ai-debate-turns>li details>summary { min-height:46px; align-content:center; color:#173f70; font-size:var(--tcc-secondary); font-weight:700; }
   .app-shell main .ai-thread-origin,.app-shell main .ai-debate-outcome { padding:9px 12px; }
+  .app-shell main .bg-task-item .bg-task-name { font-size:1.125rem; line-height:1.38; }
+  .app-shell main .bg-task-dl :is(dt,dd) { font-size:1rem; line-height:1.45; }
+  .app-shell main .bg-task-head { gap:4px 8px; }
+  .app-shell main .bg-task-badges :is(.bg-badge,.bg-owner-chip) { font-size:.9375rem; }
   .app-shell main .ai-debate-outcome p { font-size:var(--tcc-reading); line-height:1.57; }
 }
 @media (max-width: 700px) and (prefers-reduced-motion: reduce) {
