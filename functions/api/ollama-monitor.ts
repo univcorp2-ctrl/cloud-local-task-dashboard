@@ -1,1 +1,2 @@
-﻿export const onRequestGet = async (): Promise<Response> => {try {const r=await fetch('https://hiro-ollama-monitor.univcorp2.workers.dev/status',{signal:AbortSignal.timeout(4000),cache:'no-store'});return new Response(await r.text(),{status:r.status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}})}catch{return new Response(JSON.stringify({error:'unavailable'}),{status:503,headers:{'content-type':'application/json','cache-control':'no-store'}})}};
+// Keep the old URL working without forwarding any station diagnostics.
+export { onRequestGet } from './ollama-health';
