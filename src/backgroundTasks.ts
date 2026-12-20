@@ -75,7 +75,7 @@ export interface BackgroundTaskRow {
   previousOwner?: 'claude';
   legacyStatus?: string;
   legacySchedule?: string;
-  coverage?: { label: string; schedule: string; scope: string; scheduleUrl: string };
+  coverage?: { label: string; schedule: string; scope: string };
   scheduleJst: string;
   status: BgStatus;
   statusDetail: string;
@@ -192,23 +192,20 @@ const RETIRED_WIN_HINTS: Record<string, string> = {
 const COVERAGE_CHECKED_JST = '2026/12/20';
 function verifiedCoverage(name: string): BackgroundTaskRow['coverage'] {
   const key = name.normalize('NFKC').replace(/\s/g, '').replace(/^【裏方】/, '');
-  const slot = (id: string) => 'https://chatgpt.com/scheduled/automation/' + id;
-  const j05j07 = slot('6b196f3289c881918e96adeae36f5964');
-  const space = slot('6b160b5b430c81919b3cc3cfcffb86ef');
   if (/^物件深掘り調査(?:\(|$)/.test(key)) return {
-    label:'Dotsで定期確認', schedule:'毎日 08:10 JST', scope:'既存上位候補の根拠・採算・融資・出口の差分を確認。並行中の案件は二重実行しません。', scheduleUrl:j05j07,
+    label:'Dotsで定期確認', schedule:'毎日 08:10 JST', scope:'既存上位候補の根拠・採算・融資・出口の差分を確認。並行中の案件は二重実行しません。',
   };
   if (/^DB統合の週次点検(?:\(|$)/.test(key)) return {
-    label:'Dotsで週次点検', schedule:'月曜 08:10 JST', scope:'マスタータスクDBの不整合を読み取り点検。自動変更・削除は対象外。', scheduleUrl:j05j07,
+    label:'Dotsで週次点検', schedule:'月曜 08:10 JST', scope:'マスタータスクDBの不整合を読み取り点検。自動変更・削除は対象外。',
   };
   if (/^物件資料のDrive自動保存(?:\(|$)/.test(key)) return {
-    label:'Dotsで資料確認・保存', schedule:'10:50／15:50／20:50 JST', scope:'既存巡回で対象物件の資料を照合し、対象原本だけ保存。新規の資料請求は対象外。', scheduleUrl:space,
+    label:'Dotsで資料確認・保存', schedule:'10:50／15:50／20:50 JST', scope:'既存巡回で対象物件の資料を照合し、対象原本だけ保存。新規の資料請求は対象外。',
   };
   if (/^幸手・土屋様の返信ウォッチ(?:\(|$)/.test(key)) return {
-    label:'Dotsで返信監視', schedule:'3時間ごとの :20 JST', scope:'幸手の床面積・建築確認の返信だけを読み取り。再照会はしません。', scheduleUrl:space,
+    label:'Dotsで返信監視', schedule:'3時間ごとの :20 JST', scope:'対象物件の床面積・建築確認の返信だけを読み取り。再照会はしません。',
   };
   if (/^買付4件\([^)]*みずほ台[^)]*行田[^)]*青梅[^)]*上溝[^)]*\)の返信ウォッチ(?:\(|$)/.test(key)) return {
-    label:'Dotsで返信監視', schedule:'みずほ台 11:30／16:30 JST。行田・青梅は各既存枠。', scope:'上溝は交渉終了で監視対象外。みずほ台の値下げ等は読み取り、行田・青梅は既存の個別監視を継続。', scheduleUrl:slot('6b10ba810e688191b0acad528744a3ee'),
+    label:'Dotsで返信監視', schedule:'対象1件は11:30／16:30 JST。他の2件は各既存枠。', scope:'上溝は交渉終了で監視対象外。みずほ台の値下げ等は読み取り、行田・青梅は既存の個別監視を継続。',
   };
   return undefined;
 }
@@ -456,7 +453,7 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
       owner: 'dots' as const,
       previousOwner: 'claude' as const,
       status: expired ? 'expired' as const : coverage ? 'covered' as const : 'handoff' as const,
-      statusDetail: expired ? '旧Claude枠は12/15で期限終了。別枠の調査とは別です。'
+      statusDetail: expired ? '旧Claude枠は12/15で期限終了。Dotsの公開情報調査を別枠で試行（平日14:00 JST、12/21開始、1/8まで）。'
         : coverage ? '既存のDots巡回を確認済み（' + COVERAGE_CHECKED_JST + '）。個別の実行中・成功を示すものではありません。'
         : 'Dotsの実行枠は未確認。旧Claudeの記録は詳細に表示します。',
       legacyStatus: row.statusDetail,

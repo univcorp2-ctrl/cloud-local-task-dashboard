@@ -61,8 +61,8 @@ function TaskItemCard({ row }: { row: BackgroundTaskRow }) {
         )}
       </dl>
 
-      {row.coverage && <p className="bg-task-sub">{row.coverage.scope} <a href={row.coverage.scheduleUrl}>既存のDots巡回</a></p>}
-      {row.previousOwner && <p className="bg-task-sub">旧Claudeの履歴：{row.legacyStatus}（{row.legacySchedule}）。 <a href="https://app.notion.com/p/43210562e58b814180e7f407e6abcdab">引き継ぎの実行状況</a></p>}
+      {row.coverage && <p className="bg-task-sub">{row.coverage.scope}</p>}
+      {row.previousOwner && <p className="bg-task-sub">旧Claudeの履歴：{row.legacyStatus}（{row.legacySchedule}）。</p>}
       {row.ownerNote && <p className="bg-task-sub">担当メモ: {row.ownerNote}</p>}
       {row.note && <p className="bg-task-sub">{row.note}</p>}
       </div>
