@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import AiDiscussion from './AiDiscussion';
+import AiWorkProgress from './AiWorkProgress';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); history.replaceState(null,'','#discuss'); });
 const id='5d2f3c3d-08be-4dc6-b040-00277b110011';
 const agents=['muse','antigravity','claude-duet','dot'].map(id=>({id,configured:false,lastSeen:null,lastReply:null}));
@@ -57,8 +58,7 @@ it('displays owner-only work progress with source, deadline, and backup; redacts
     return Response.json({agents,discussions:[]});
   });
   vi.stubGlobal('fetch',fetcher);
-  render(<AiDiscussion onConnect={()=>{}} />);
-  fireEvent.click(await screen.findByText('進捗表・引き継ぎを見る（会話と別）'));
+  render(<AiWorkProgress ownerToken={null} />);
   const list=await screen.findByLabelText('AI作業進捗一覧');
   fireEvent.click(within(list).getByText('架空の照合タスク'));
   expect(within(list).getByText('代替経路を確認')).toBeVisible();
@@ -138,4 +138,22 @@ it('retrieves a linked older thread from its own topic even when it is outside t
   render(<AiDiscussion onConnect={()=>{}}/>);
   expect(await within(await screen.findByLabelText('選択中のスレッド')).findByText('保存済みの依頼',{selector:'.ai-thread-origin p'})).toBeVisible();
   expect(fetcher.mock.calls.some(([url])=>url.includes('task='+taskId)&&url.includes('thread='+older))).toBe(true);
+});
+
+it('separates production test markers from business decisions and makes an empty work feed explicit', async () => {
+  const at='2026-12-17T03:59:59Z';
+  const sample={id:'thread-test',task_id:'work-a',title:'工程表の表示',brief:'【接続検証・架空の議題 TCC-SMOKE-20261217】集計の条件を比べる',created_at:at,expires_at:at,stopped_at:null,turns:[{position:0,agent:'dot',role:'結論',reply:'件数を分ける',replied_at:at}]};
+  vi.stubGlobal('fetch',vi.fn(async (url:string)=>Response.json(url==='/api/private-tasks'?{tasks:[]}:{agents,discussions:[sample]})));
+  render(<AiDiscussion onConnect={()=>{}}/>);
+  expect(await screen.findByText('実務の会話はまだ記録されていません')).toBeVisible();
+  expect(screen.queryByText('工程表の表示')).not.toBeInTheDocument();
+  expect(screen.getByRole('link',{name:'進捗・引き継ぎ'})).toHaveAttribute('href','#progress?view=ai-handoff');
+  fireEvent.click(screen.getByRole('button',{name:'接続テスト 1件'}));
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'集計の条件'}});
+  fireEvent.click(screen.getByRole('link',{name:/工程表の表示/}));
+  expect(await screen.findByText('接続テスト · 実務の議論ではありません')).toBeVisible();
+  const log=screen.getByRole('list',{name:'AIの返答'});
+  expect(within(log).getByText('件数を分ける')).toBeVisible();
+  expect(log.compareDocumentPosition(screen.getByText('結論',{selector:'.ai-debate-outcome strong'}))&Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  expect(vi.mocked(fetch).mock.calls.some(([url])=>url==='/api/ai-work-progress')).toBe(false);
 });
