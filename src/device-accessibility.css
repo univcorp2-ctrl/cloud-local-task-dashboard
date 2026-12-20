@@ -127,3 +127,19 @@
   .app-shell main .jobs-tiles small { white-space:normal; }
   .app-shell .tcc-compact .refresh-button { min-height:44px; font-size:1rem; padding:.3rem .65rem; }
 }
+
+/* Phone reading floor: keep all primary copy readable, without increasing icon or chart sizes. */
+@media (max-width:700px) {
+  .app-shell { --tcc-reading:1.20rem; --tcc-secondary:1.06rem; --tcc-title:1.55rem; }
+  .app-shell main { font-size:var(--tcc-reading); line-height:1.58; }
+  .app-shell main :is(p,li,dd,dt,label,legend,select,textarea) { font-size:var(--tcc-reading); line-height:1.50; }
+  .app-shell main :is(small,time,td,th,figcaption,footer,summary) { font-size:var(--tcc-secondary); line-height:1.50; }
+  .app-shell main :is(.soft-badge,.section-kicker,.bg-badge,.bg-owner-chip,.bg-owner-kpi-sub,.bg-alert-row-meta,.th-who,.th-due,.th-flag,.th-hint,.ov-note,.ov-more,.work-task-copy small,.sidebar-summary-title) { font-size:var(--tcc-secondary); }
+  .app-shell main :is(.th-btn,.th-filter button,.th-focusbar button,.work-view button,.work-toolbar select,.filters select,.filters input,.job-technical summary,.ai-thread-tools summary,.ai-thread-navigation button) { font-size:1.12rem; min-height:44px; }
+  .app-shell main :is(.tcc-home-nav span,.th-notion a,.work-footer-links a,.work-links a,.th-edit,.th-links a,.ai-thread-reader .ai-thread-permalink) { font-size:1.08rem; }
+  .app-shell main .ai-thread-reader .ai-debate-text { font-size:1.24rem; line-height:1.65; }
+  .app-shell main .ai-thread-author strong { font-size:1.19rem; }
+  .app-shell main .ai-topic-list a strong,.app-shell main .ai-progress-card summary strong { font-size:1.2rem; }
+  .app-shell main .ai-progress-card summary span { font-size:1.09rem; }
+  .app-shell main :is(.th-title,.cb-case-title,.work-task-title) { overflow-wrap:anywhere; }
+}

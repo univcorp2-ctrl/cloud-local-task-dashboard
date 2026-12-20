@@ -30,7 +30,7 @@ test('only renders communication entries with the authenticated control snapshot
   const initial = render(<App />);
   expect(await screen.findByText('連絡ログと議論の本文は本人接続後に表示します。')).toBeInTheDocument();
   expect(screen.queryByText(event.message)).not.toBeInTheDocument();
-  expect(screen.getByRole('link',{name:'依頼・返答・結論を見る →'})).toHaveAttribute('href','#discuss');
+  expect(screen.getByRole('link',{name:'テーマ別の会話を開く →'})).toHaveAttribute('href','#discuss');
   initial.unmount();
   authorized = true;
   render(<App />);

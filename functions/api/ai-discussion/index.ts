@@ -15,11 +15,17 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   try {
     if (request.method === 'GET') {
       const task = url.searchParams.get('task');
+      const thread = url.searchParams.get('thread');
       if (task && !validId(task)) return err('invalid_task', 400);
+      if (thread && !validId(thread)) return err('invalid_thread', 400);
       const connection = await db.prepare('SELECT id,last_seen,last_reply FROM tcc_discussion_agents').all<{ id: string; last_seen: string | null; last_reply: string | null }>();
-      const rows = (task
+      const recent = (task
         ? await db.prepare('SELECT * FROM tcc_discussions WHERE task_id=? ORDER BY created_at DESC LIMIT 15').bind(task).all<Discussion>()
         : await db.prepare('SELECT * FROM tcc_discussions ORDER BY created_at DESC LIMIT 15').all<Discussion>()).results ?? [];
+      const older = thread && task && !recent.some(d=>d.id===thread)
+        ? await db.prepare('SELECT * FROM tcc_discussions WHERE id=? AND task_id=?').bind(thread,task).first<Discussion>()
+        : null;
+      const rows = older ? [...recent,older] : recent;
       const turns = rows.length
         ? (await db.prepare('SELECT discussion_id,position,agent,role,reply,replied_at,evidence_id,claim_until FROM tcc_discussion_turns WHERE discussion_id IN (' + rows.map(() => '?').join(',') + ') ORDER BY position').bind(...rows.map(r => r.id)).all<Turn & { discussion_id: string }>()).results ?? []
         : [];
