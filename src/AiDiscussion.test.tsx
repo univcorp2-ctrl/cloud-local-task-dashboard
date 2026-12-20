@@ -122,3 +122,20 @@ it('separates topics and shows only the chosen chronological thread, including d
   fireEvent.click(await screen.findByRole('link',{name:/融資/}));
   expect(await screen.findByText('返答 B')).toBeVisible();
 });
+
+it('retrieves a linked older thread from its own topic even when it is outside the recent list', async () => {
+  const taskId='994ef12356114cbd83d3f4390168d203';
+  const older='a04ddd35cba84b80a2123bff73109392';
+  history.replaceState(null,'','#discuss?task='+taskId+'&thread='+older);
+  const at='2026-11-01T01:00:00Z';
+  const record={id:older,task_id:taskId,title:'完了済みのテーマ',brief:'保存済みの依頼',created_at:at,expires_at:at,stopped_at:null,turns:[{position:0,agent:'dot',role:'取りまとめ',reply:'過去の返答を読み戻した',replied_at:at}]};
+  const fetcher=vi.fn(async (url:string) => {
+    if (url==='/api/private-tasks') return Response.json({tasks:[]});
+    if (url.startsWith('/api/ai-discussion?')) return Response.json({agents,discussions:[record]});
+    return Response.json({agents,discussions:[]});
+  });
+  vi.stubGlobal('fetch',fetcher);
+  render(<AiDiscussion onConnect={()=>{}}/>);
+  expect(await within(await screen.findByLabelText('選択中のスレッド')).findByText('保存済みの依頼')).toBeVisible();
+  expect(fetcher.mock.calls.some(([url])=>url.includes('task='+taskId)&&url.includes('thread='+older))).toBe(true);
+});

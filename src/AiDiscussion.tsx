@@ -56,6 +56,7 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
   const [route, setRoute] = useState(readDiscussionRoute);
   const [themeQuery, setThemeQuery] = useState('');
   const [showAllTopics, setShowAllTopics] = useState(false);
+  const [scopeStatus, setScopeStatus] = useState<'loading'|'ok'|'error'>('ok');
   const focusOnNextRead = useRef(false);
   const reader = useRef<HTMLDivElement>(null);
   const [brief, setBrief] = useState('');
@@ -119,7 +120,13 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
       if (!resp.ok) throw Error('unavailable');
       const data = await resp.json() as { agents: Connection[]; discussions: Discussion[] };
       if (signal?.aborted) return;
-      setConnections(data.agents); setDiscussions(data.discussions); setStatus('ok');
+      setConnections(data.agents);
+      setDiscussions(old=>{
+        const map=new Map(old.map(d=>[d.id,d]));
+        for(const d of data.discussions)map.set(d.id,d);
+        return [...map.values()];
+      });
+      setStatus('ok');
     } catch { if (!signal?.aborted) setStatus('error'); }
   }, [ownerToken]);
   useEffect(() => {
@@ -128,6 +135,29 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
     const timer = window.setInterval(() => { if (!document.hidden) void refresh(ctrl.signal); }, 10000);
     return () => { ctrl.abort(); window.clearInterval(timer); };
   }, [refresh]);
+  useEffect(() => {
+    if(status!=='ok' || !route.task || !/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(route.task)) return;
+    const ctrl = new AbortController();
+    setScopeStatus('loading');
+    const params = new URLSearchParams({task:route.task});
+    if(route.thread)params.set('thread',route.thread);
+    void fetch('/api/ai-discussion?'+params.toString(),{cache:'no-store',credentials:'same-origin',headers:authHeaders(),signal:ctrl.signal})
+      .then(async res=>{
+        if(ctrl.signal.aborted)return;
+        if(res.status===401||res.status===403){setStatus('auth');setDiscussions([]);setTasks([]);return;}
+        if(!res.ok)throw Error('thread');
+        const data=await res.json() as {discussions:Discussion[]};
+        if(ctrl.signal.aborted)return;
+        if(!Array.isArray(data.discussions))throw Error('threads');
+        setDiscussions(old=>{
+          const map=new Map(old.map(d=>[d.id,d]));
+          for(const d of data.discussions)if(d.task_id===route.task)map.set(d.id,d);
+          return [...map.values()];
+        });
+        setScopeStatus('ok');
+      }).catch(()=>{if(!ctrl.signal.aborted)setScopeStatus('error')});
+    return ()=>ctrl.abort();
+  },[status,route.task,route.thread,ownerToken]);
   useEffect(() => {
     if (status !== 'ok') return;
     const ctrl = new AbortController();
@@ -233,7 +263,7 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
           </ol>
           <DebateOutcome discussion={viewing} />
           {state(viewing)==='進行中' && (pendingStop===viewing.id?<p>残りの発言を止めます。 <button className="th-btn" type="button" disabled={busy} onClick={()=>void stop(viewing.id)}>停止を確定</button> <button className="th-btn" type="button" onClick={()=>setPendingStop(null)}>戻る</button></p>:<button className="th-btn" type="button" disabled={busy} onClick={()=>setPendingStop(viewing.id)}>議論を停止</button>)}
-        </article> : <p>{route.thread?'指定のスレッドは取得できません。テーマ一覧から開き直してください。':'このテーマにはまだ会話の記録がありません。'}</p>}
+        </article> : <p role="status">{scopeStatus==='loading'?'テーマの会話を読み込み中…':scopeStatus==='error'?'テーマの会話を取得できませんでした。':route.thread?'指定のスレッドは取得できません。テーマ一覧から開き直してください。':'このテーマにはまだ会話の記録がありません。'}</p>}
       </div> : <div className="ai-thread-empty"><p>テーマを選ぶと、そのテーマだけの依頼・AIの返答・結論が表示されます。</p></div>}
     </div>
     <details className="ai-thread-tools"><summary>進捗表・引き継ぎを見る（会話と別）</summary><AiWorkProgress ownerToken={ownerToken} /></details>
