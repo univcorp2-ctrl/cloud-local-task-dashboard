@@ -136,6 +136,6 @@ it('retrieves a linked older thread from its own topic even when it is outside t
   });
   vi.stubGlobal('fetch',fetcher);
   render(<AiDiscussion onConnect={()=>{}}/>);
-  expect(await within(await screen.findByLabelText('選択中のスレッド')).findByText('保存済みの依頼')).toBeVisible();
+  expect(await within(await screen.findByLabelText('選択中のスレッド')).findByText('保存済みの依頼',{selector:'.ai-thread-origin p'})).toBeVisible();
   expect(fetcher.mock.calls.some(([url])=>url.includes('task='+taskId)&&url.includes('thread='+older))).toBe(true);
 });
