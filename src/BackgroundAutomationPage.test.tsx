@@ -304,19 +304,35 @@ it('separates verified Dots schedules, old Claude history, and expired work', ()
   expect(screen.queryByText(jobs[5].name)).not.toBeInTheDocument();
 });
 
-it('shows Dots read-only scope separately and retains the enabled Muse original', () => {
+it('shows the exact freee cutover without promoting older Muse data to a live status', () => {
   const old = sampleState.jobs![0].items[0];
   const name = 'freee×ChatGPT 納税額削減の継続指示（1時間ごと）';
   const snapshot = {...sampleState, jobs:[{...sampleState.jobs![0], source:'muse', observedAt:'2026-12-20T01:55:00Z', items:[
     {...old, id:'freee-tax-reduction-hourly', name, enabled:true, status:'running' as const},
-    {...old, id:'unverified-other-muse', name:'別の作業', enabled:true, status:'running' as const},
+    {...old, id:'tokyo-access-hunt-30min', name:'東京アクセス常時ハント', enabled:true, status:'running' as const},
+    {...old, id:'kodate-700-hunt-30min', name:'戸建て700万円以下ハント', enabled:true, status:'running' as const},
   ]}]};
   const {byOwner} = buildBackgroundSummary(snapshot);
-  expect(byOwner.dots.find(r=>r.name.includes('読み取り専用'))).toMatchObject({status:'covered',nextRunText:'30分ごと（JST）'});
-  expect(byOwner.muse.find(r=>r.name===name)).toMatchObject({status:'running',owner:'muse'});
-  expect(byOwner.muse.map(r=>r.name)).toContain('別の作業');
+  expect(byOwner.dots.find(r=>r.name==='Airly/freeeの決算監査')).toMatchObject({status:'covered',previousOwner:'muse',lastRunOk:'ok'});
+  expect(byOwner.retired.find(r=>r.name===name)).toMatchObject({status:'stopped',nextRunText:'—',statusDetail:expect.stringContaining('Muse報告')});
+  expect(byOwner.muse.map(r=>r.name)).toEqual(expect.arrayContaining(['東京アクセス常時ハント','戸建て700万円以下ハント']));
   render(<BackgroundAutomationPage data={snapshot} connected onConnect={vi.fn()} />);
-  const card=screen.getByText('Airly/freeeの差分確認（読み取り専用）');
+  const card=screen.getByText('Airly/freeeの決算監査');
   fireEvent.click(card);
-  expect(card.closest('details')).toHaveTextContent('Museの既存タスクは担当・設定とも維持');
+  expect(card.closest('details')).toHaveTextContent('毎正時：4工程／30分ごと：読み取り');
+  expect(card.closest('details')).toHaveTextContent('帳簿修正・申告・納付は対象外');
+});
+
+it.each([true, false])('keeps later Muse receipts distinct from the cutover report (enabled=%s)', (enabled) => {
+  const old = sampleState.jobs![0].items[0];
+  const snapshot = {...sampleState, jobs:[{...sampleState.jobs![0], source:'muse', observedAt:'2026-12-20T04:08:00Z', items:[
+    {...old, id:'freee-tax-reduction-hourly', name:'旧freee', enabled, status:enabled ? 'running' as const : 'paused' as const},
+  ]}]};
+  const {byOwner} = buildBackgroundSummary(snapshot);
+  expect(byOwner.dots.find(r=>r.name==='Airly/freeeの決算監査')).toMatchObject({status:'covered',needsAttention:enabled});
+  if (enabled) {
+    expect(byOwner.muse.find(r=>r.name==='旧freee')).toMatchObject({status:'running',needsAttention:true});
+  } else {
+    expect(byOwner.retired.find(r=>r.name==='旧freee')).toMatchObject({status:'stopped',statusDetail:'停止を最新の取得で確認'});
+  }
 });

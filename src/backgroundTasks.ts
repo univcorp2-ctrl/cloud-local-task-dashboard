@@ -416,18 +416,41 @@ export function buildBackgroundSummary(data: ControlSnapshot | null): Background
       const status: BgStatus = isFailed ? 'failed' : isStopped ? 'stopped' : 'running';
       const last = formatClaudeLastRun(d);
       if (dr.source === 'muse' && d.id === 'freee-tax-reduction-hourly') {
+        // A cutover receipt is distinct from the collector's snapshot.
+        const stoppedAt = '2026-12-20T04:07:00Z';
+        const reportedStop = '12/20 13:07 JSTに停止（Muse報告）';
+        const observedAt = Date.parse(dr.observedAt);
+        const isNewSnapshot = Number.isFinite(observedAt) && observedAt >= Date.parse(stoppedAt);
+        const conflicts = isNewSnapshot && (d.enabled || d.status === 'running');
+        const legacyStatus = conflicts
+          ? 'Muse停止報告後の取得で稼働を表示・要照合'
+          : isNewSnapshot ? '停止を最新の取得で確認' : reportedStop + '・取得データは停止前';
         const coverage = {
-          label: 'Dotsで定期確認', schedule: '30分ごと（JST）',
-          scope: 'Airlyの帳簿と関連メールの差分を読み取り点検。帳簿修正・申告・納付は対象外。',
+          label: 'Dotsへ移管済み',
+          schedule: '毎正時：4工程／30分ごと：読み取り（JST）',
+          scope: '読み取り監査と、作業指示・回答回収・台帳記録・修正案。帳簿修正・申告・納付は対象外。',
         };
         rows.push({
-          id: 'bg:dots:airly-readonly-review', name: 'Airly/freeeの差分確認（読み取り専用）', owner: 'dots', ownerNote: null,
+          id: 'bg:dots:airly-readonly-review', name: 'Airly/freeeの決算監査', owner: 'dots', ownerNote: null,
           scheduleJst: coverage.schedule, status: 'covered',
-          statusDetail: 'Dotsは読み取り専用の別枠。Museの既存タスクは担当・設定とも維持しています。',
-          lastRunText: 'この画面ではDotsの実行履歴未取得', lastRunOk: 'none', nextRunText: coverage.schedule,
-          needsAttention: false, isStandby: false, winTaskName: null, followupOwner: 'Dots', note: null,
-          coverage,
+          statusDetail: conflicts
+            ? 'Dots担当。旧Muse側の稼働表示が停止報告と相違しています。'
+            : 'Dots担当。13:00 JSTの定期初回で4工程を確認済み。',
+          lastRunText: '12/20 13:00 JST 初回確認済み', lastRunOk: 'ok',
+          nextRunText: coverage.schedule, needsAttention: conflicts, isStandby: false,
+          winTaskName: null, followupOwner: 'Dots', note: null,
+          previousOwner: 'muse', legacyStatus, legacySchedule: cleanSchedule(d.scheduleLabel || d.schedule), coverage,
         });
+        rows.push({
+          id: `bg:${dr.source}:${d.id}`, name: d.name,
+          owner: conflicts ? 'muse' : 'retired', ownerNote: null,
+          scheduleJst: cleanSchedule(d.scheduleLabel || d.schedule),
+          status: conflicts ? status : 'stopped',
+          statusDetail: legacyStatus, lastRunText: last.text, lastRunOk: last.ok,
+          nextRunText: conflicts && d.nextRunAt ? fmtJst(d.nextRunAt, true) : '—',
+          needsAttention: conflicts, isStandby: false, winTaskName: null, followupOwner: 'Dots', note: d.note,
+        });
+        continue;
       }
       rows.push({
         id: `bg:${dr.source}:${d.id}`,
