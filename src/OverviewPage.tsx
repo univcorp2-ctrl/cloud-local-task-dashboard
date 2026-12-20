@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import QuotaGauges from './QuotaGauges';
+import OllamaHealth from './OllamaHealth';
 import DashboardDirectory from './DashboardDirectory';
 import EarnLabPanel, { type EarnLab } from './EarnLabPanel';
 import { EarnSummary } from './EarnPage';
@@ -64,6 +65,7 @@ function kpiProgress(k: Kpi): { pct: number | null; text: string } {
 export default function OverviewPage({ onConnect }: { onConnect: () => void }) {
   const { data: state, error: stateError } = useControlState(60_000);
   const token = useConnected();
+  const ollama = useJson<{status: string; updatedAt: string | null}>('/api/ollama-health', 60_000);
   const tasks = useJson<TaskSnapshot>('/data/tasks.json', 120_000);
   const dev = useJson<DevCatalog>('/data/development-progress.json', 180_000);
   const estate = useJson<External>('/api/external/estateboard', 300_000);
@@ -149,6 +151,7 @@ export default function OverviewPage({ onConnect }: { onConnect: () => void }) {
               return <div key={name} className={`ov-agent ${live}`}><span className="dot" /><strong>{name}</strong><small>{a ? (a.currentTask || a.status) + (ago !== null ? ` · ${ago < 60 ? ago + '分前' : Math.floor(ago / 60) + '時間前'}` : '') : '未報告'}</small></div>;
             })}
           </div>
+          <OllamaHealth data={ollama.data} />
           {token && aiTasks.length > 0 && <p className="ov-note">Notion上のAI担当タスク {aiTasks.length}件（実行中 {aiRunning.length}件）</p>}
           <ul className="ov-runs">
             {recent.map((t: ScheduledTask) => <li key={t.id}><span className={`status-pill ${t.status}`}>{t.status === 'success' ? '✓' : t.status === 'failed' ? '×' : '▶'}</span><div><strong>{t.name}</strong><small>{t.environment} · {fmtJst(t.lastRun)}</small></div></li>)}

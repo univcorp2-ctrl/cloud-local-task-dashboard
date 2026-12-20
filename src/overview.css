@@ -248,3 +248,11 @@ a.ov-kpi:hover{border-color:#9fc1f0;box-shadow:0 6px 18px rgba(23,105,232,.08)}
   .tabbar{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
   .tabbar a{font-size:10px;min-height:46px;align-content:center;padding:4px 1px}
 }
+
+.ov-ollama-health { display:flex; flex-wrap:wrap; align-items:baseline; gap:.3rem .65rem; margin:.75rem 0; padding:.65rem .75rem; border:1px solid currentColor; border-radius:.55rem; font-size:1rem; }
+.ov-ollama-health span { font-weight:700; color:#e2e8f0; background:#334155; border-radius:.3rem; padding:.1rem .4rem; }
+.ov-ollama-health.ok span { color:#dcfce7; background:#166534; }
+.ov-ollama-health.running span { color:#dbeafe; background:#1e40af; }
+.ov-ollama-health.stale span { color:#fef3c7; background:#854d0e; }
+.ov-ollama-health.error span { color:#fee2e2; background:#991b1b; }
+.ov-ollama-health small { flex-basis:100%; font-size:.9rem; }
