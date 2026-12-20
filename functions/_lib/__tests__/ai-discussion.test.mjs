@@ -96,7 +96,9 @@ describe('task-bound AI discussion', () => {
       expect((await a(k,body)).status).toBe(200);
     }
     const {agents,discussions}=await (await o()).json();
-    expect(agents.every(i=>i.lastSeen&&i.lastReply)).toBe(true);
+    expect(agents.filter(i=>i.configured).map(i=>i.id)).toEqual(order);
+    expect(agents.filter(i=>i.configured).every(i=>i.lastSeen&&i.lastReply)).toBe(true);
+    expect(agents.find(i=>i.id==='ollama')).toEqual({id:'ollama',configured:false,lastSeen:null,lastReply:null});
     expect(discussions[0].turns.map(t=>t.reply)).toEqual(Array.from({length:8},(_,p)=>'answer '+p));
     expect(discussions[0].turns[0]).not.toHaveProperty('claim');
   });
