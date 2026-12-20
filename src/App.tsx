@@ -221,8 +221,8 @@ export default function App() {
           <a href="#background"><strong>裏方の稼働と使用量</strong><span>AI別の担当・停止・失敗・トークン比率</span></a>
         </nav>}
         {activePage === 'hub' ? <TaskHub onConnect={() => setConnectOpen(true)} /> : activePage === 'discuss' ? <AiDiscussion onConnect={() => setConnectOpen(true)} /> : activePage === 'progress' ? <ProgressPanel onConnect={() => setConnectOpen(true)} /> : activePage === 'earn' ? <EarnPage onConnect={() => setConnectOpen(true)} /> : activePage === 'cases' ? <CaseBoard onConnect={() => setConnectOpen(true)} /> : activePage === 'overview' ? <OverviewPage onConnect={() => setConnectOpen(true)} /> : activePage === 'background' ? <BackgroundAutomationPage data={control.data ?? null} connected={connected} onConnect={() => setConnectOpen(true)} onRefresh={() => void control.reload()} /> : activePage === 'automation' ? <>
-        <section className="tcc-comms-peek" aria-label="AI同士のやり取り・最新ログ">
-          <div className="tcc-comms-heading"><h2>AI同士のやり取り</h2><a className="th-btn" href="#discuss">依頼・返答・結論を見る →</a></div>
+        <section className="tcc-comms-peek" aria-label="裏方の実行ログとAIの会話">
+          <div className="tcc-comms-heading"><h2>AI稼働ログ</h2><a className="th-btn" href="#discuss">テーマ別の会話を開く →</a></div>
           {aiBoard.length > 0 ? <ul>{aiBoard.map((event,i) => <li key={event.at + ':' + i}>
             <strong>{event.actor}</strong> <time dateTime={event.at}>{fmtJst(event.at,true)}</time>
             <span>{event.message}</span>

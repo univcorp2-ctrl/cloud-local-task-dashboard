@@ -372,7 +372,7 @@ export default function BackgroundAutomationPage({
         return (
           <section className="bg-board-panel" aria-label="AI同士の連絡ボード">
             <header className="bg-board-head">
-              <h3>💬 AI同士の連絡ボード</h3>
+              <h3>AIの実行ログ</h3><a className="th-btn" href="#discuss">テーマ別の会話を開く →</a>
               <span className="bg-board-sub">書式：[AI名] ジョブ名｜状態｜1行メモ（予備：Slack #ai-agents）</span>
             </header>
             {boardEvents.length === 0 ? (

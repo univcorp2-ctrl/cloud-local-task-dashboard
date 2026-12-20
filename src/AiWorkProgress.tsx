@@ -31,9 +31,13 @@ export default function AiWorkProgress({ownerToken}:{ownerToken:string|null|unde
   {view.kind==='checked' ? <>
     <p role="status">確認時点：{stamp(view.at)}。自動化の稼働とは別に、根拠を照合した状態を表示します。</p>
     {view.rows.length===0 ? <p>確認時点で掲載対象の作業は0件です。</p> :
-    <div className="ai-work-progress-scroll" tabIndex={0} role="region" aria-label="AI作業進捗表（横スクロール可）">
-     <table><thead><tr>{['作業','状態','担当','次の一手','期限','バックアップ','出典・Notion'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
-     <tbody>{view.rows.map((r,i)=><tr key={i}><th scope="row">{r.title}</th><td>{known(r.status)}</td><td>{known(r.assignee)}</td><td>{known(r.next)}</td><td>{known(r.due)}</td><td>{known(r.backup)}</td><td>{r.sourceUrl?<a href={r.sourceUrl} target="_blank" rel="noopener noreferrer">{r.sourceLabel||'出典を開く'}</a>:known(r.sourceLabel)}</td></tr>)}</tbody></table>
+    <div className="ai-progress-cards" aria-label="AI作業進捗一覧">
+     {view.rows.map((r,i)=><details key={i} className="ai-progress-card">
+       <summary><strong>{r.title}</strong><span>{known(r.status)} · {known(r.assignee)}</span></summary>
+       <dl><div><dt>次の一手</dt><dd>{known(r.next)}</dd></div><div><dt>期限</dt><dd>{known(r.due)}</dd></div>
+         <div><dt>バックアップ</dt><dd>{known(r.backup)}</dd></div>
+         <div><dt>出典・Notion</dt><dd>{r.sourceUrl?<a href={r.sourceUrl} target="_blank" rel="noopener noreferrer">{r.sourceLabel||'出典を開く'}</a>:known(r.sourceLabel)}</dd></div></dl>
+     </details>)}
     </div>}
    </> : <p role="status">{view.kind==='loading'?'進捗を確認中…':view.kind==='unavailable'?'確認済みの最新進捗はまだ取得できていません。0件とは判定しません。':view.kind==='auth'?'進捗表を表示するにはオーナー接続が必要です。':'進捗を取得できません。作業の状態は未確認です。'}</p>}
  </section>;
