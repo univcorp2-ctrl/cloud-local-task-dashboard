@@ -1,3 +1,4 @@
+import AiWorkProgress from './AiWorkProgress';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fallbackSnapshot } from './sample';
 import TokenUsagePanel from './TokenUsagePanel';
@@ -76,11 +77,11 @@ function TaskRow({ task }: { task: ScheduledTask }) {
 }
 
 type Page = 'hub' | 'progress' | 'earn' | 'cases' | 'overview' | 'background' | 'automation' | 'work' | 'development' | 'discuss';
-const pageFromHash = (hash: string): Page => hash === '#hub' || hash === '' || hash === '#' ? 'hub' : hash.split('?')[0] === '#discuss' ? 'discuss' : hash === '#progress' ? 'progress' : hash.startsWith('#earn') ? 'earn' : (hash === '#cases' || hash.startsWith('#cases/property/')) ? 'cases' : hash === '#my-tasks' ? 'work' : hash === '#background' ? 'background' : hash === '#automation' ? 'automation' : hash === '#development' ? 'development' : 'overview';
+const pageFromHash = (hash: string): Page => hash === '#hub' || hash === '' || hash === '#' ? 'hub' : hash.split('?')[0] === '#discuss' ? 'discuss' : hash.split('?')[0] === '#progress' ? 'progress' : hash.startsWith('#earn') ? 'earn' : (hash === '#cases' || hash.startsWith('#cases/property/')) ? 'cases' : hash === '#my-tasks' ? 'work' : hash === '#background' ? 'background' : hash === '#automation' ? 'automation' : hash === '#development' ? 'development' : 'overview';
 const pageTitle: Record<Page, [string, string]> = {
   hub: ['タスク全体・進行中の物件', '誰が・何を・いつまでに。チェックで完了、✏️で進捗とAIへの指示。'],
   progress: ['進捗・フォロー', '返信の取りこぼし・今日のフォロー・AIごとの稼働を一画面で。'],
-  discuss: ['AI議論', 'タスクを選び、各AIの接続状況・発言・結論を確認。'],
+  discuss: ['AI同士の会話', '何について話し、誰が何を言い、どこまで決まったか。'],
   earn: ['稼ぐ・投資', '稼げやすい順。入金までの日数・自動化・将来性。'],
   cases: ['案件・タスク進捗', 'カテゴリー別・担当AI・停止理由・次の一手。'],
   overview: ['今日の全体像', '本人タスク・AI稼働・残量・KPI・開発進捗を一画面で。'],
@@ -128,7 +129,7 @@ export default function App() {
   }, [load]);
 
   useEffect(() => {
-    const media = window.matchMedia?.('(max-width: 600px)');
+    const media = window.matchMedia?.('(max-width: 700px)');
     if (!media) return;
     let last = Math.max(0, window.scrollY);
     let run = 0;
@@ -220,7 +221,9 @@ export default function App() {
           <a href="#discuss"><strong>AI同士のやり取り</strong><span>タスク別の結論・依頼文・返答</span></a>
           <a href="#background"><strong>裏方の稼働と使用量</strong><span>AI別の担当・停止・失敗・トークン比率</span></a>
         </nav>}
-        {activePage === 'hub' ? <TaskHub onConnect={() => setConnectOpen(true)} /> : activePage === 'discuss' ? <AiDiscussion onConnect={() => setConnectOpen(true)} /> : activePage === 'progress' ? <ProgressPanel onConnect={() => setConnectOpen(true)} /> : activePage === 'earn' ? <EarnPage onConnect={() => setConnectOpen(true)} /> : activePage === 'cases' ? <CaseBoard onConnect={() => setConnectOpen(true)} /> : activePage === 'overview' ? <OverviewPage onConnect={() => setConnectOpen(true)} /> : activePage === 'background' ? <BackgroundAutomationPage data={control.data ?? null} connected={connected} onConnect={() => setConnectOpen(true)} onRefresh={() => void control.reload()} /> : activePage === 'automation' ? <>
+        {activePage === 'hub' ? <TaskHub onConnect={() => setConnectOpen(true)} /> : activePage === 'discuss' ? <AiDiscussion onConnect={() => setConnectOpen(true)} /> : activePage === 'progress' ? <><details className="ops-expanded" open={new URLSearchParams(window.location.hash.split('?')[1]).get('view') === 'ai-handoff'}>
+          <summary>AIの担当・引き継ぎ</summary><AiWorkProgress ownerToken={ownerToken} />
+        </details><ProgressPanel onConnect={() => setConnectOpen(true)} /></> : activePage === 'earn' ? <EarnPage onConnect={() => setConnectOpen(true)} /> : activePage === 'cases' ? <CaseBoard onConnect={() => setConnectOpen(true)} /> : activePage === 'overview' ? <OverviewPage onConnect={() => setConnectOpen(true)} /> : activePage === 'background' ? <BackgroundAutomationPage data={control.data ?? null} connected={connected} onConnect={() => setConnectOpen(true)} onRefresh={() => void control.reload()} /> : activePage === 'automation' ? <>
         <section className="tcc-comms-peek" aria-label="裏方の実行ログとAIの会話">
           <div className="tcc-comms-heading"><h2>AI稼働ログ</h2><a className="th-btn" href="#discuss">テーマ別の会話を開く →</a></div>
           {aiBoard.length > 0 ? <ul>{aiBoard.map((event,i) => <li key={event.at + ':' + i}>
@@ -281,7 +284,7 @@ export default function App() {
       {connectOpen && <ConnectDialog onClose={() => setConnectOpen(false)} />}
       <nav className="tabbar tcc-primary-tabs" aria-label="モバイルナビゲーション">
         <a className={activePage === 'hub' ? 'active' : ''} aria-current={activePage === 'hub' ? 'page' : undefined} href="#hub"><span aria-hidden="true">🧭</span><span>自分のタスク</span></a>
-        <a className={activePage === 'discuss' ? 'active' : ''} aria-current={activePage === 'discuss' ? 'page' : undefined} href="#discuss"><span aria-hidden="true">💬</span><span>AIのやり取り</span></a>
+        <a className={activePage === 'discuss' ? 'active' : ''} aria-current={activePage === 'discuss' ? 'page' : undefined} href="#discuss"><span aria-hidden="true">💬</span><span>AIの会話</span></a>
         <a className={activePage === 'background' ? 'active' : ''} aria-current={activePage === 'background' ? 'page' : undefined} href="#background"><span aria-hidden="true">🤖</span><span>裏方の稼働</span></a>
       </nav>
     </div>

@@ -65,3 +65,23 @@
   .ai-thread-empty,.ai-thread-workspace.has-topic .ai-topic-list { display:none; }
   .ai-thread-reader,.ai-topic-list { padding:.65rem; }
 }
+
+/* Human-readable topic inbox; test runs never masquerade as business conversations. */
+.ai-debate-head a,.ai-handoff-link { color:#24548a; }
+.ai-topic-filters { display:flex; flex-wrap:wrap; gap:.35rem; margin-bottom:.75rem; }
+.ai-topic-filters button { min-height:44px; padding:.28rem .55rem; border:1px solid #afc4dc; background:#fff; color:#233d5c; border-radius:.55rem; }
+.ai-topic-filters button[aria-pressed=true] { background:#dcecff; border-color:#5684b9; font-weight:750; }
+.ai-topic-empty { display:grid; gap:.35rem; padding:1rem .6rem; color:#263b55; border-bottom:1px solid #ccd8e7; }
+.ai-topic-list .ai-topic-question { color:#233d5c; font-weight:450; overflow-wrap:anywhere; }
+.ai-test-mark { display:block; color:#614318; font-weight:750; font-size:.95rem; }
+.ai-turn-number { border-radius:50%; background:#eaf1f9; color:#345272; min-width:1.55rem; height:1.55rem; text-align:center; font-size:1rem; line-height:1.55rem; font-weight:700; }
+.ai-thread-author time { margin-left:auto; }
+.ai-thread-reader .ai-debate-outcome small { color:#425873; }
+.ai-handoff-link { display:flex; align-items:center; min-height:44px; width:fit-content; }
+@media (max-width: 700px) {
+  .app-shell main .ai-topic-filters button { font-size:1rem; line-height:1.3; }
+  .app-shell main .ai-debate-head { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; }
+  .app-shell main .ai-debate-reading .ai-debate-head { display:flex; }
+  .app-shell main .ai-topic-list a { gap:.3rem; }
+  .app-shell main .ai-topic-question { font-size:1.0625rem; }
+}

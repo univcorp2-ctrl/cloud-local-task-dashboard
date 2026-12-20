@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { authHeaders, useOwnerToken } from './controlState';
-import AiWorkProgress from './AiWorkProgress';
 import './ai-discussion.css';
 
 const labels = { muse: 'Muse', antigravity: 'Antigravity', 'claude-duet': 'Claude Duet', dot: 'Dot' } as const;
@@ -21,7 +20,18 @@ const threadHref = (task = '', thread = '') => {
   return '#discuss' + (params.size ? '?' + params.toString() : '');
 };
 const latestActivity = (d: Discussion) => d.turns.reduce((at,t) => (t.replied_at && t.replied_at > at) ? t.replied_at : at, d.created_at);
-const replyCount = (d: Discussion) => d.turns.filter(t => t.reply).length;
+const replyCount = (d: Discussion) => d.turns.filter(t => t.reply?.trim()).length;
+const isConnectionTest = (d: Discussion) => /^【(?:接続検証・)?架空の議題\s+TCC-SMOKE[^】]*】/.test(d.brief.trim());
+const questionOf = (d: Discussion) => isConnectionTest(d) ? d.brief.trim().replace(/^【[^】]+】\s*/, '') : d.brief.trim();
+const preview = (s: string, limit = 105) => {
+  const flat = s.replace(/\s+/g, ' ').trim();
+  return flat.length > limit ? flat.slice(0, limit) + '…' : flat;
+};
+const speakersOf = (d: Discussion) => [...new Set(d.turns.filter(t => t.reply?.trim()).map(t => labels[t.agent] || '記録上の担当AI'))];
+const timelineStamp = (v: string) => {
+  const date = new Date(v);
+  return Number.isFinite(date.valueOf()) ? new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(date) : '時刻不明';
+};
 const stamp = (v: string) => new Date(v).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
 const live = (v: string | null) => Boolean(v && Date.now() - Date.parse(v) < 5 * 60000);
 const state = (v: Discussion) => v.turns.length > 0 && v.turns.every(t => t.reply) ? '完了' : v.stopped_at ? '停止' : Date.parse(v.expires_at) <= Date.now() ? '期限切れ' : '進行中';
@@ -29,13 +39,13 @@ const agentColors: Record<Agent, string> = { muse:'#0e7490', antigravity:'#1d4ed
 function DebateOutcome({ discussion }: { discussion: Discussion }) {
   const done = state(discussion) === '完了';
   const last = discussion.turns.at(-1);
-  const arrived = discussion.turns.filter(t => t.reply).length;
+  const arrived = replyCount(discussion);
   const decision = done && last?.reply && /結論|総括|最終判断|取りまとめ/.test(last.role) ? last : null;
   const excerpt = decision?.reply?.trim().replace(/\s+/g, ' ') ?? '';
   return <div className="ai-debate-outcome">
-    <strong>結論サマリー</strong>
-    {decision ? <><small>{labels[decision.agent]}の結論発言から抜粋。履歴に全文があります。</small><p>{excerpt.length > 240 ? excerpt.slice(0, 240) + '…' : excerpt}</p></> :
-      <p>{done ? '結論担当による最終発言の記録はありません。各AIの出力を確認できます。'
+    <strong>結論</strong>
+    {decision ? <><small>{labels[decision.agent]}の最終発言から抜粋</small><p>{excerpt.length > 240 ? excerpt.slice(0, 240) + '…' : excerpt}</p></> :
+      <p>{done ? '結論の記録はありません。各AIの発言は下にあります。'
         : 'まだ確定していません（' + arrived + '/' + discussion.turns.length + '件の応答・' + state(discussion) + '）。'}</p>}
   </div>;
 }
@@ -55,10 +65,12 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
   const [selected, select] = useState(() => readDiscussionRoute().task);
   const [route, setRoute] = useState(readDiscussionRoute);
   const [themeQuery, setThemeQuery] = useState('');
-  const [showAllTopics, setShowAllTopics] = useState(false);
+  const [filter, setFilter] = useState<'work'|'test'|'all'>('work');
   const [scopeStatus, setScopeStatus] = useState<'loading'|'ok'|'error'>('ok');
   const focusOnNextRead = useRef(false);
   const reader = useRef<HTMLDivElement>(null);
+  const themeInput = useRef<HTMLInputElement>(null);
+  const focusOnTopics = useRef(false);
   const [brief, setBrief] = useState('');
   const [allowed, setAllowed] = useState(false);
   const [participants, setParticipants] = useState<Agent[]>(known);
@@ -94,20 +106,38 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
     return [...map.values()].sort((a,b)=>(b.threads[0] ? latestActivity(b.threads[0]) : '').localeCompare(a.threads[0] ? latestActivity(a.threads[0]) : '')||a.title.localeCompare(b.title,'ja'));
   }, [tasks,discussions]);
   const topic = topics.find(t=>t.id===route.task);
-  const viewing = topic?.threads.find(t=>t.id===route.thread) ?? (!route.thread ? topic?.threads[0] : undefined);
-  const query = themeQuery.trim().normalize('NFKC').toLocaleLowerCase();
-  const shown = topics.filter(t=>query ? t.title.normalize('NFKC').toLocaleLowerCase().includes(query) : showAllTopics || t.threads.length > 0);
+  const viewing = topic?.threads.find(t=>t.id===route.thread) ?? (!route.thread ? topic?.threads.find(t=>!isConnectionTest(t)) ?? topic?.threads[0] : undefined);
+  const comparable=(value: string)=>value.normalize('NFKC').toLocaleLowerCase();
+  const query=comparable(themeQuery.trim());
+  const visibleThreads=(entries: Discussion[])=>filter==='test' ? entries.filter(isConnectionTest) : filter==='work' ? entries.filter(d=>!isConnectionTest(d)) : entries;
+  const shown=topics.flatMap(t=>{
+    const matching=visibleThreads(t.threads).filter(d=>!query||comparable(t.title+' '+questionOf(d)).includes(query));
+    const emptyMatch = filter==='all' && t.threads.length===0 && (!query || comparable(t.title).includes(query));
+    return matching.length || emptyMatch ? [{...t,threads:matching}] : [];
+  });
+  const businessCount=discussions.filter(d=>!isConnectionTest(d)).length;
+  const testCount=discussions.length-businessCount;
   const open = (taskId: string, threadId = '') => {
     focusOnNextRead.current = Boolean(taskId);
+    focusOnTopics.current = !taskId;
     setRoute({task:taskId,thread:threadId});
     if(taskId)select(taskId);
     location.hash = threadHref(taskId,threadId);
   };
   useEffect(() => {
+    const phone = window.matchMedia?.('(max-width: 700px)').matches;
+    if (!topic && focusOnTopics.current) {
+      focusOnTopics.current = false;
+      if (phone) window.scrollTo({ top: 0, behavior: 'instant' });
+      // Focus the list container, not the search field (which would open the iOS keyboard).
+      themeInput.current?.closest('nav')?.focus({ preventScroll: true });
+      return;
+    }
     if(!topic || !focusOnNextRead.current || !reader.current)return;
     focusOnNextRead.current=false;
     reader.current.focus({preventScroll:true});
-    reader.current.scrollIntoView?.({block:'start'});
+    if (phone) window.scrollTo({ top: 0, behavior: 'instant' });
+    else reader.current.scrollIntoView?.({block:'start'});
   },[topic,viewing?.id]);
   const task = tasks.find(t => t.id === selected);
   const ready = participants.every(id => connections.some(c => c.id === id && live(c.lastSeen)));
@@ -212,45 +242,65 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
   }
 
   if (status !== 'ok') return <section id="ai-discussion" className="panel ai-debate" aria-labelledby="ai-debate-title">
-    <h2 id="ai-debate-title">AI議論</h2>
+    <h2 id="ai-debate-title">テーマ別の会話</h2>
     <p role="status">{status === 'auth' ? 'タスクと発言を見るにはオーナー接続が必要です。' : status === 'error' ? '議論のデータに接続できません。未接続のままです。' : '接続を確認中…'}</p>
     {status === 'auth' && <button className="th-btn" type="button" onClick={onConnect}>オーナー接続</button>}
     {status === 'error' && <button className="th-btn" type="button" onClick={() => void refresh()}>再確認</button>}
   </section>;
-  return <section id="ai-discussion" className="panel ai-debate" aria-labelledby="ai-debate-title">
-    <div className="ai-debate-head"><div><h2 id="ai-debate-title">AI議論</h2><p>タスクごとに提案・反証・レビュー・結論を時系列で確認できます。</p></div>
+  return <section id="ai-discussion" className={'panel ai-debate' + (topic ? ' ai-debate-reading' : '')} aria-labelledby="ai-debate-title">
+    <div className="ai-debate-head"><div><h2 id="ai-debate-title">テーマ別の会話</h2><p>論点、各AIの発言、結論を読み返せます。担当や期限は<a href="#progress?view=ai-handoff">進捗・引き継ぎ</a>へ。</p></div>
       <button className="th-btn" type="button" disabled={busy} onClick={() => void refresh()}>↻ 更新</button></div>
     <div className={'ai-thread-workspace' + (topic ? ' has-topic' : '')}>
-      <nav className="ai-topic-list" aria-label="会話のテーマ">
-        <div className="ai-topic-nav-title"><h3>テーマ</h3><button className="th-btn" type="button" aria-pressed={showAllTopics} onClick={()=>setShowAllTopics(x=>!x)}>{showAllTopics?'会話があるテーマだけ':'会話がないテーマも見る'}</button></div>
-        <label>テーマを検索<input type="search" value={themeQuery} onChange={e=>setThemeQuery(e.target.value)} placeholder="物件名・業務名など" /></label>
-        {!shown.length && <p>一致する会話はありません。すべてのテーマも表示できます。</p>}
-        <ul>{shown.map(t=><li key={t.id}>
-          <a href={threadHref(t.id)} aria-current={topic?.id===t.id?'page':undefined} onClick={e=>{if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();open(t.id)}}}>
-            <strong>{t.title}</strong>
-            <small>{t.threads.length ? t.threads.length+'スレッド · '+stamp(latestActivity(t.threads[0])) : '会話の記録なし'}</small>
-          </a>
-        </li>)}</ul>
+      <nav className="ai-topic-list" tabIndex={-1} aria-label="会話のテーマ">
+        <div className="ai-topic-filters" aria-label="表示する会話">
+          <button type="button" aria-pressed={filter==='work'} onClick={()=>setFilter('work')}>実務の会話</button>
+          <button type="button" aria-pressed={filter==='test'} onClick={()=>setFilter('test')}>接続テスト{testCount ? ' '+testCount+'件' : ''}</button>
+          <button type="button" aria-pressed={filter==='all'} onClick={()=>setFilter('all')}>全テーマ</button>
+        </div>
+        <label>テーマ・論点で検索<input type="search" ref={themeInput} value={themeQuery} onChange={e=>setThemeQuery(e.target.value)} placeholder="例：契約、融資、出品" /></label>
+        {!shown.length && <div className="ai-topic-empty" role="status">
+          <strong>{!query && filter==='work' && businessCount===0 ? '実務の会話はまだ記録されていません' : '該当するテーマはありません'}</strong>
+          {!query && filter==='work' && businessCount===0 && <p>会話の発言と作業の進捗は別です。{testCount>0?'接続確認のやり取りは「接続テスト」に分けています。':'AIが返答すると、ここに表示されます。'}</p>}
+        </div>}
+        <ul>{shown.map(t=>{
+          const last=t.threads[0];
+          const speakers=last?speakersOf(last):[];
+          return <li key={t.id}>
+            <a href={threadHref(t.id,last?.id)} aria-current={topic?.id===t.id?'page':undefined} onClick={e=>{if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();open(t.id,last?.id)}}}>
+              <strong>{t.title}</strong>
+              {last ? <>
+                {isConnectionTest(last) && <span className="ai-test-mark">接続テスト</span>}
+                <span className="ai-topic-question">{preview(questionOf(last))}</span>
+                <small>{speakers.length ? speakers.join('・')+'が発言' : '発言待ち'} · {replyCount(last)}件 · {timelineStamp(latestActivity(last))}</small>
+                {t.threads.length>1&&<small>{t.threads.length}スレッド</small>}
+              </> : <small>会話の記録なし</small>}
+            </a>
+          </li>;
+        })}</ul>
       </nav>
       {topic ? <div className="ai-thread-reader" ref={reader} tabIndex={-1} aria-label="テーマの会話">
         <a className="th-btn ai-topics-back" href="#discuss" onClick={e=>{e.preventDefault();open('')}}>‹ テーマ一覧へ</a>
         <h3>{topic.title}</h3>
         {topic.threads.length > 1 && <label>スレッドを選ぶ<select value={viewing?.id ?? ''} onChange={e=>open(topic.id,e.target.value)}>
           <option value="" disabled>スレッドを選択</option>
-          {topic.threads.map(d=><option key={d.id} value={d.id}>{stamp(d.created_at)} · {d.title} · {replyCount(d)}件</option>)}
+          {topic.threads.map(d=><option key={d.id} value={d.id}>{isConnectionTest(d)?'接続テスト · ':''}{timelineStamp(d.created_at)} · {preview(questionOf(d),43)}</option>)}
         </select></label>}
         {viewing ? <article className="ai-debate-session" aria-label="選択中のスレッド">
-          <header><strong>スレッド</strong><small>{state(viewing)} · {replyCount(viewing)}/{viewing.turns.length}発言 · {stamp(viewing.created_at)}</small>
-            <a className="ai-thread-permalink" href={threadHref(topic.id,viewing.id)}>このスレッドへのリンク</a></header>
-          <div className="ai-thread-origin"><strong>最初の依頼</strong><p className="ai-debate-text">{viewing.brief}</p></div>
-          <p className="ai-thread-separator">{replyCount(viewing)}件の返答</p>
+          <header>
+            {isConnectionTest(viewing)&&<span className="ai-test-mark">接続テスト · 実務の議論ではありません</span>}
+            <small>{state(viewing)} · {replyCount(viewing)}/{viewing.turns.length}発言 · {timelineStamp(viewing.created_at)}</small>
+            <a className="ai-thread-permalink" href={threadHref(topic.id,viewing.id)}>このスレッドへのリンク</a>
+          </header>
+          <div className="ai-thread-origin"><strong>話し合ったテーマ</strong><p className="ai-debate-text">{questionOf(viewing) || '論点は記録されていません。'}</p></div>
+          <DebateOutcome discussion={viewing} />
+          <p className="ai-thread-separator">各AIの発言 · {replyCount(viewing)}件（順番どおり）</p>
           <ol className="ai-debate-turns" aria-label="AIの返答">
             {viewing.turns.map((t,index)=>{
               const prior=viewing.turns.slice(0,index).filter(v=>v.reply);
               const served=Boolean(t.reply || (t.claim_until && Date.parse(t.claim_until)>Date.now()));
               const agent=labels[t.agent]||'記録上の担当AI';
               return <li key={t.position} style={{borderInlineStart:'4px solid '+(agentColors[t.agent]||'#64748b')}}>
-                <div className="ai-thread-author"><strong style={{color:agentColors[t.agent]}}>{agent}</strong>{t.replied_at&&<time dateTime={t.replied_at}>{stamp(t.replied_at)}</time>}</div>
+                <div className="ai-thread-author"><span className="ai-turn-number" aria-label={String(index+1)+'番目'}>{index+1}</span><strong style={{color:agentColors[t.agent]}}>{agent}</strong>{t.replied_at&&<time dateTime={t.replied_at}>{timelineStamp(t.replied_at)}</time>}</div>
                 {t.reply ? <p className="ai-debate-text">{t.reply}</p> : <p>{state(viewing)!=='進行中'?'返答なし':viewing.turns.slice(0,index).some(p=>!p.reply)?'前の返答待ち':served?'処理中':'応答待ち'}</p>}
                 <details><summary>{t.reply?'このAIに渡した依頼文':served?'配信した依頼文':'送信予定の依頼内容'}</summary>
                   <dl className="ai-debate-prompt"><dt>担当への指示</dt><dd>{t.role}</dd><dt>共有した論点</dt><dd>{viewing.brief}</dd>
@@ -261,12 +311,11 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
               </li>;
             })}
           </ol>
-          <DebateOutcome discussion={viewing} />
           {state(viewing)==='進行中' && (pendingStop===viewing.id?<p>残りの発言を止めます。 <button className="th-btn" type="button" disabled={busy} onClick={()=>void stop(viewing.id)}>停止を確定</button> <button className="th-btn" type="button" onClick={()=>setPendingStop(null)}>戻る</button></p>:<button className="th-btn" type="button" disabled={busy} onClick={()=>setPendingStop(viewing.id)}>議論を停止</button>)}
         </article> : <p role="status">{scopeStatus==='loading'?'テーマの会話を読み込み中…':scopeStatus==='error'?'テーマの会話を取得できませんでした。':route.thread?'指定のスレッドは取得できません。テーマ一覧から開き直してください。':'このテーマにはまだ会話の記録がありません。'}</p>}
       </div> : <div className="ai-thread-empty"><p>テーマを選ぶと、そのテーマだけの依頼・AIの返答・結論が表示されます。</p></div>}
     </div>
-    <details className="ai-thread-tools"><summary>進捗表・引き継ぎを見る（会話と別）</summary><AiWorkProgress ownerToken={ownerToken} /></details>
+    <a className="ai-handoff-link" href="#progress?view=ai-handoff">会話ではなく、担当・期限・引き継ぎを見る →</a>
     <details className="ai-thread-tools"><summary>AIの接続状況と設定</summary><ul className="ai-debate-agents" aria-label="各AIの実接続状況">{known.map(id => {
       const c = connections.find(it => it.id === id);
       return <li key={id}><strong>{labels[id]}</strong><span>{live(c?.lastSeen ?? null) ? '🟢 接続確認' : c?.lastSeen ? '🟡 最終接続から5分以上' : c?.configured ? '🟡 認証待ち' : '⚪ 未接続'}</span>{c?.lastReply && <small>最終発言 {stamp(c.lastReply)}</small>}</li>;
