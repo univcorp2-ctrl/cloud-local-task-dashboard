@@ -128,7 +128,7 @@ export default function App() {
   }, [load]);
 
   useEffect(() => {
-    const media = window.matchMedia?.('(max-width: 600px)');
+    const media = window.matchMedia?.('(max-width: 700px)');
     if (!media) return;
     let last = Math.max(0, window.scrollY);
     let run = 0;
@@ -281,7 +281,7 @@ export default function App() {
       {connectOpen && <ConnectDialog onClose={() => setConnectOpen(false)} />}
       <nav className="tabbar tcc-primary-tabs" aria-label="モバイルナビゲーション">
         <a className={activePage === 'hub' ? 'active' : ''} aria-current={activePage === 'hub' ? 'page' : undefined} href="#hub"><span aria-hidden="true">🧭</span><span>自分のタスク</span></a>
-        <a className={activePage === 'discuss' ? 'active' : ''} aria-current={activePage === 'discuss' ? 'page' : undefined} href="#discuss"><span aria-hidden="true">💬</span><span>AIのやり取り</span></a>
+        <a className={activePage === 'discuss' ? 'active' : ''} aria-current={activePage === 'discuss' ? 'page' : undefined} href="#discuss"><span aria-hidden="true">💬</span><span>AIの会話</span></a>
         <a className={activePage === 'background' ? 'active' : ''} aria-current={activePage === 'background' ? 'page' : undefined} href="#background"><span aria-hidden="true">🤖</span><span>裏方の稼働</span></a>
       </nav>
     </div>

@@ -59,6 +59,8 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
   const [scopeStatus, setScopeStatus] = useState<'loading'|'ok'|'error'>('ok');
   const focusOnNextRead = useRef(false);
   const reader = useRef<HTMLDivElement>(null);
+  const themeInput = useRef<HTMLInputElement>(null);
+  const focusOnTopics = useRef(false);
   const [brief, setBrief] = useState('');
   const [allowed, setAllowed] = useState(false);
   const [participants, setParticipants] = useState<Agent[]>(known);
@@ -99,15 +101,25 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
   const shown = topics.filter(t=>query ? t.title.normalize('NFKC').toLocaleLowerCase().includes(query) : showAllTopics || t.threads.length > 0);
   const open = (taskId: string, threadId = '') => {
     focusOnNextRead.current = Boolean(taskId);
+    focusOnTopics.current = !taskId;
     setRoute({task:taskId,thread:threadId});
     if(taskId)select(taskId);
     location.hash = threadHref(taskId,threadId);
   };
   useEffect(() => {
+    const phone = window.matchMedia?.('(max-width: 700px)').matches;
+    if (!topic && focusOnTopics.current) {
+      focusOnTopics.current = false;
+      if (phone) window.scrollTo({ top: 0, behavior: 'instant' });
+      // Focus the list container, not the search field (which would open the iOS keyboard).
+      themeInput.current?.closest('nav')?.focus({ preventScroll: true });
+      return;
+    }
     if(!topic || !focusOnNextRead.current || !reader.current)return;
     focusOnNextRead.current=false;
     reader.current.focus({preventScroll:true});
-    reader.current.scrollIntoView?.({block:'start'});
+    if (phone) window.scrollTo({ top: 0, behavior: 'instant' });
+    else reader.current.scrollIntoView?.({block:'start'});
   },[topic,viewing?.id]);
   const task = tasks.find(t => t.id === selected);
   const ready = participants.every(id => connections.some(c => c.id === id && live(c.lastSeen)));
@@ -217,13 +229,13 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
     {status === 'auth' && <button className="th-btn" type="button" onClick={onConnect}>オーナー接続</button>}
     {status === 'error' && <button className="th-btn" type="button" onClick={() => void refresh()}>再確認</button>}
   </section>;
-  return <section id="ai-discussion" className="panel ai-debate" aria-labelledby="ai-debate-title">
+  return <section id="ai-discussion" className={'panel ai-debate' + (topic ? ' ai-debate-reading' : '')} aria-labelledby="ai-debate-title">
     <div className="ai-debate-head"><div><h2 id="ai-debate-title">AI議論</h2><p>タスクごとに提案・反証・レビュー・結論を時系列で確認できます。</p></div>
       <button className="th-btn" type="button" disabled={busy} onClick={() => void refresh()}>↻ 更新</button></div>
     <div className={'ai-thread-workspace' + (topic ? ' has-topic' : '')}>
-      <nav className="ai-topic-list" aria-label="会話のテーマ">
+      <nav className="ai-topic-list" tabIndex={-1} aria-label="会話のテーマ">
         <div className="ai-topic-nav-title"><h3>テーマ</h3><button className="th-btn" type="button" aria-pressed={showAllTopics} onClick={()=>setShowAllTopics(x=>!x)}>{showAllTopics?'会話があるテーマだけ':'会話がないテーマも見る'}</button></div>
-        <label>テーマを検索<input type="search" value={themeQuery} onChange={e=>setThemeQuery(e.target.value)} placeholder="物件名・業務名など" /></label>
+        <label>テーマを検索<input type="search" ref={themeInput} value={themeQuery} onChange={e=>setThemeQuery(e.target.value)} placeholder="物件名・業務名など" /></label>
         {!shown.length && <p>一致する会話はありません。すべてのテーマも表示できます。</p>}
         <ul>{shown.map(t=><li key={t.id}>
           <a href={threadHref(t.id)} aria-current={topic?.id===t.id?'page':undefined} onClick={e=>{if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();open(t.id)}}}>
@@ -240,9 +252,10 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
           {topic.threads.map(d=><option key={d.id} value={d.id}>{stamp(d.created_at)} · {d.title} · {replyCount(d)}件</option>)}
         </select></label>}
         {viewing ? <article className="ai-debate-session" aria-label="選択中のスレッド">
-          <header><strong>スレッド</strong><small>{state(viewing)} · {replyCount(viewing)}/{viewing.turns.length}発言 · {stamp(viewing.created_at)}</small>
+          <header><small>{state(viewing)} · {replyCount(viewing)}/{viewing.turns.length}発言 · {stamp(viewing.created_at)}</small>
             <a className="ai-thread-permalink" href={threadHref(topic.id,viewing.id)}>このスレッドへのリンク</a></header>
           <div className="ai-thread-origin"><strong>最初の依頼</strong><p className="ai-debate-text">{viewing.brief}</p></div>
+          <DebateOutcome discussion={viewing} />
           <p className="ai-thread-separator">{replyCount(viewing)}件の返答</p>
           <ol className="ai-debate-turns" aria-label="AIの返答">
             {viewing.turns.map((t,index)=>{
@@ -261,7 +274,6 @@ export default function AiDiscussion({ onConnect }: { onConnect: () => void }) {
               </li>;
             })}
           </ol>
-          <DebateOutcome discussion={viewing} />
           {state(viewing)==='進行中' && (pendingStop===viewing.id?<p>残りの発言を止めます。 <button className="th-btn" type="button" disabled={busy} onClick={()=>void stop(viewing.id)}>停止を確定</button> <button className="th-btn" type="button" onClick={()=>setPendingStop(null)}>戻る</button></p>:<button className="th-btn" type="button" disabled={busy} onClick={()=>setPendingStop(viewing.id)}>議論を停止</button>)}
         </article> : <p role="status">{scopeStatus==='loading'?'テーマの会話を読み込み中…':scopeStatus==='error'?'テーマの会話を取得できませんでした。':route.thread?'指定のスレッドは取得できません。テーマ一覧から開き直してください。':'このテーマにはまだ会話の記録がありません。'}</p>}
       </div> : <div className="ai-thread-empty"><p>テーマを選ぶと、そのテーマだけの依頼・AIの返答・結論が表示されます。</p></div>}
