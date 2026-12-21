@@ -5,4 +5,6 @@ export type CrmRow={
  id:string;view:CrmView;title:string;party?:string;status:string;summary:string;
  evidenceUrl:string;observedAt:string;dueAt?:string;
 };
-export type CrmSnapshot={state:'ready';checkedAt:string;coverage:CrmCoverage[];rows:CrmRow[]};
+export type CrmContact=Omit<CrmRow,'view'|'dueAt'|'party'>;
+export type CrmContacts={coverage:Omit<CrmCoverage,'view'|'total'>&{candidateCount?:number};rows:CrmContact[]};
+export type CrmSnapshot={state:'ready';checkedAt:string;coverage:CrmCoverage[];rows:CrmRow[];contacts?:CrmContacts};
