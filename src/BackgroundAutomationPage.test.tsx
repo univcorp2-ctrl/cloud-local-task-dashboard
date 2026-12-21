@@ -262,7 +262,7 @@ describe('BackgroundAutomationPage', () => {
   it('prompts authentication when not connected', () => {
     const onConnect = vi.fn();
     render(<BackgroundAutomationPage data={sampleState} connected={false} onConnect={onConnect} />);
-    fireEvent.click(screen.getByRole('button', { name: '接続して表示する' }));
+    fireEvent.click(screen.getByRole('button', { name: 'メール・パスワードでログイン' }));
     expect(onConnect).toHaveBeenCalledTimes(1);
   });
 });

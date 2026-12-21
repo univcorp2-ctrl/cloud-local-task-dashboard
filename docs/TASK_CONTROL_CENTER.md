@@ -20,6 +20,10 @@
 - 共通ナビ・アプリ追加: `src/App.tsx`, `src/appLinks.ts`。新リンクはユーザー追加Sheetを受け付け、AIが有効性・掲載許可を検証してから変更。
 - 収集と公開: `scripts/refresh_inventory_and_publish.py`。秘密・私的ページ情報は静的JSONへ出さない。
 
+## 本人ログイン（メール・パスワード）
+
+本人のブラウザでは [ログイン](https://cloud-local-task-dashboard.pages.dev/api/owner-login?view=background) を使用。未接続時にペアリングやトークン入力を先に出さない。初回設定・再設定は同じ画面の「パスワードを設定・再設定」で本人が確認コードを送信し、確認後に新しいパスワードを設定する。自動送信はしない。認証後は許可された元の画面に戻る。メール・パスワード・確認コードを公開資産に保存しない。接続済み端末の詳細設定と、AIの既存MCP・専用キー／登録は別経路。
+
 ## 自動化の集約・停止状況（本人用）
 
 `#background` の「自動化の集約・停止状況」は既存本人認証が必要。読み取り専用 `GET /api/automation-consolidation` は `TCC_STATE` の `private:automation-consolidation:v1` だけを参照する。公開版・アセット・Gitには記録を入れない。
