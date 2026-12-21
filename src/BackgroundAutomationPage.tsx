@@ -1,3 +1,4 @@
+import AutomationConsolidation from './AutomationConsolidation';
 import { useMemo, useState } from 'react';
 import { fmtJst, type ControlSnapshot } from './controlState';
 import {
@@ -162,6 +163,8 @@ export default function BackgroundAutomationPage({
           </ul></details>
         )}
       </section>
+
+      <AutomationConsolidation />
 
       {/* 2. 担当AI別の本数サマリー */}
       <section className="bg-owner-overview" aria-label="担当AI別の本数">

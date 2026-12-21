@@ -20,6 +20,12 @@
 - 共通ナビ・アプリ追加: `src/App.tsx`, `src/appLinks.ts`。新リンクはユーザー追加Sheetを受け付け、AIが有効性・掲載許可を検証してから変更。
 - 収集と公開: `scripts/refresh_inventory_and_publish.py`。秘密・私的ページ情報は静的JSONへ出さない。
 
+## 自動化の集約・停止状況（本人用）
+
+`#background` の「自動化の集約・停止状況」は既存本人認証が必要。読み取り専用 `GET /api/automation-consolidation` は `TCC_STATE` の `private:automation-consolidation:v1` だけを参照する。公開版・アセット・Gitには記録を入れない。
+
+形式：`{checkedAt: ISO8601, rows:[{id,title,state,replacement?,summary?,evidenceUrl?}]}`。最大300行。state は `kept`（継続確認）、`paused`（停止を設定から再確認済み）、`pending`（判断保留または証拠未取得）。継続と停止は本文の照合結果と信頼済みの証拠リンクが必要。集約先と停止は別行にして、重複IDは不正として拒否する。件数はこのスナップショット内でのみ集計し、未取得を0件や契約枠とみなさない。この画面からジョブの停止・変更はしない。
+
 ## 完了チェックと監査
 Notionを唯一の正本として扱う。完了チェックは、認証済みNotionの一意の実レコードIDが確認できるときだけ有効。未紐付けはチェック不可（誤更新防止）。
 `PATCH /api/private-tasks` が成功後に同じNotionページへ監査ログ追記。ログ追記に失敗した場合は独立の警告を表示。通常画面では完了を非表示、明示した場合だけ完了済みを表示。
