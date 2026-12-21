@@ -1,40 +1,45 @@
 {
-  "checkedAt": "2026-12-21T10:57:41.557Z",
+  "checkedAt": "2026-12-21T11:04:44.671Z",
   "bots": [
     {
       "id": "dot",
       "authStatus": "unknown",
       "authCheckedAt": null,
       "lastSlackPostAt": "2026-12-21T10:44:06.652769Z",
-      "evidence": "Latest #ai-review Bot message verified; dedicated Slack auth.test credential and runtime heartbeat are not configured."
+      "evidence": "Target thread reply verified; latest #ai-review activity verified; dedicated Slack auth.test credential is unavailable.",
+      "lastThreadReplyAt": "2026-12-21T10:31:52.077779Z"
     },
     {
       "id": "ollama",
       "authStatus": "ok",
-      "authCheckedAt": "2026-12-21T10:57:41.557Z",
-      "lastSlackPostAt": "2026-12-21T10:44:05.212529Z",
-      "evidence": "Windows Task, local API and Slack auth.test identity matched; latest #ai-review post verified."
+      "authCheckedAt": "2026-12-21T11:04:44.671Z",
+      "lastSlackPostAt": "2026-12-21T11:02:06.334399Z",
+      "evidence": "Slack auth.test identity matched; target thread status reply and subsequent Bot-ID correction verified.",
+      "lastThreadReplyAt": "2026-12-21T11:02:06.334399Z"
     },
     {
       "id": "claude-duet",
       "authStatus": "ok",
-      "authCheckedAt": "2026-12-21T10:57:41.557Z",
-      "lastSlackPostAt": "2026-12-21T10:52:38.409349Z",
-      "evidence": "Slack auth.test identity matched; latest #ai-review post verified; runtime heartbeat not reported."
+      "authCheckedAt": "2026-12-21T11:04:44.671Z",
+      "lastSlackPostAt": "2026-12-21T11:01:39.378809Z",
+      "evidence": "Slack auth.test identity matched; target thread reply verified; asked DOT for contract review and Grok for Track B evidence.",
+      "lastThreadReplyAt": "2026-12-21T11:01:39.378809Z"
     },
     {
       "id": "grok",
       "authStatus": "ok",
-      "authCheckedAt": "2026-12-21T10:57:41.557Z",
-      "lastSlackPostAt": "2026-12-21T10:51:38.929249Z",
-      "evidence": "Slack auth.test identity matched; latest #ai-review post verified; runtime heartbeat not reported."
+      "authCheckedAt": "2026-12-21T11:04:44.671Z",
+      "lastSlackPostAt": "2026-12-21T11:01:57.943359Z",
+      "evidence": "Slack auth.test identity matched; target thread reply verified; Track B commit/environment/test evidence remains unverified.",
+      "lastThreadReplyAt": "2026-12-21T11:01:57.943359Z"
     },
     {
       "id": "muse",
       "authStatus": "ok",
-      "authCheckedAt": "2026-12-21T10:57:41.557Z",
+      "authCheckedAt": "2026-12-21T11:04:44.671Z",
       "lastSlackPostAt": "2026-12-21T10:56:40.679949Z",
-      "evidence": "Slack auth.test identity matched; Muse-authenticated Worker MCP updated the existing thread reply and posted a targeted follow-up; exact Japanese text read back."
+      "evidence": "Slack auth.test identity matched; Muse-authenticated Worker MCP updated the existing reply and posted a targeted follow-up; exact Japanese text read back.",
+      "lastThreadReplyAt": "2026-12-21T10:56:40.679949Z"
     }
   ]
 }
