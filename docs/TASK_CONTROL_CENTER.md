@@ -24,6 +24,12 @@
 
 本人のブラウザでは [ログイン](https://cloud-local-task-dashboard.pages.dev/api/owner-login?view=background) を使用。未接続時にペアリングやトークン入力を先に出さない。初回設定・再設定は同じ画面の「パスワードを設定・再設定」で本人が確認コードを送信し、確認後に新しいパスワードを設定する。自動送信はしない。認証後は許可された元の画面に戻る。メール・パスワード・確認コードを公開資産に保存しない。接続済み端末の詳細設定と、AIの既存MCP・専用キー／登録は別経路。
 
+## 取引・関係者 CRM（本人用）
+
+`#crm` は買付・打診の返信、条件マッチ（未送信）、期限到来フォローを本人認証後にだけ表示。入口から既存のメール・パスワード認証へ遷移できる。読み取り専用 `GET /api/crm` は既存 `TCC_STATE` 内の `private:crm:v1` のみ参照し、代理AI/Botキーは利用不可。送信・下書き・外部書込機能はない。
+
+形式は `{checkedAt, coverage:[{view,state,detail,total?}],rows:[{id,view,title,party?,status,summary,evidenceUrl,observedAt,dueAt?}]}`。view は `buy_replies`、`matches_unsent`、`followups_due`。coverage は全3種類を重複なく列挙し、`verified`、`partial`、`unavailable` のいずれか。範囲・ソースや照合の限界は detail に簡潔に記す。独立に確認した対象総数だけを任意の total に入れる。読み込み済みの行数と総数を別表示し、25件ずつページ送り。300件を超える入力は切り捨てず拒否する。日付はタイムゾーン付きISO8601。followups_due は原本で確認した期限が確認基準以下であるものだけ。未取得は0件扱いしない。原本メール全文や資格情報は保存せず、許可されたHTTPS原本リンクと最小限の業務概要だけを含める。実データをGit、Vite資産、公開JSONに保存しない。
+
 ## 自動化の集約・停止状況（本人用）
 
 `#background` の「自動化の集約・停止状況」は既存本人認証が必要。読み取り専用 `GET /api/automation-consolidation` は `TCC_STATE` の `private:automation-consolidation:v1` だけを参照する。公開版・アセット・Gitには記録を入れない。

@@ -1,0 +1,11 @@
+.crm-view{padding:clamp(14px,3vw,26px);overflow-wrap:anywhere}
+.crm-head,.crm-row-title,.crm-row-meta,.crm-tabs{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.crm-head{justify-content:space-between}
+.crm-row-title,.crm-row-meta{justify-content:space-between}
+.crm-tabs{margin:1rem 0}
+.crm-tabs button[aria-pressed=true]{font-weight:700;text-decoration:underline;text-underline-offset:.2em}
+.crm-rows{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
+.crm-rows li{padding:.8rem 1rem;border:1px solid currentColor;border-radius:8px}
+.crm-caption,.crm-party,.crm-row-meta{font-size:.88rem}
+.crm-rows p{margin:.36rem 0}
+.crm-coverage{margin:.45rem 0}
