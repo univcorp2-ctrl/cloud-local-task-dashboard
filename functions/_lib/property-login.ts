@@ -185,6 +185,21 @@ async function registerOperation(action) {
     g('back-login').disabled = false;
   }
 }
+if ('${dashboardAfterRegister}') g('login').onsubmit = async event => {
+  event.preventDefault();
+  const form = g('login');
+  const btn = form.querySelector('button[type=submit]');
+  btn.disabled = true;
+  g('status').textContent = '';
+  try {
+    const result = await post('/api/password-login', {email:g('email').value,password:g('password').value});
+    if (result.ok) {
+      g('password').value = '';
+      openDashboard();
+    } else error(g('status'),result.data.error);
+  } catch { error(g('status')); }
+  finally { btn.disabled = false; }
+};
 g('show-register').onclick = () => {
   if (!g('reg-email').value) g('reg-email').value = g('email').value;
   showRegister(true);

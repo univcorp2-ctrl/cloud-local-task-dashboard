@@ -27,6 +27,8 @@ describe('human owner login entry',()=>{
   expect(html).toContain('タスクコントロールセンター');
   expect(html).toContain('autocomplete="username"');
   expect(html).toContain('autocomplete="current-password"');
+  expect(html).toContain("if ('/#background') g('login').onsubmit");
+  expect(html).toContain("localStorage.removeItem('tcc-access-token-v1')");
   expect(html).toContain('value="/api/owner-login?view=background"');
   expect(html).not.toMatch(/@example|univcorp2@|ペアリング|アクセストークン/);
  });
