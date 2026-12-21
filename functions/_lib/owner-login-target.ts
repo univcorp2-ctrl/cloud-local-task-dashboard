@@ -1,4 +1,4 @@
-const pages = new Set(['background','overview','hub','discuss','progress','earn','cases','automation','development','my-tasks']);
+const pages = new Set(['crm','background','overview','hub','discuss','progress','earn','cases','automation','development','my-tasks']);
 export function ownerView(value:unknown):string {
  return typeof value==='string'&&pages.has(value)?value:'overview';
 }

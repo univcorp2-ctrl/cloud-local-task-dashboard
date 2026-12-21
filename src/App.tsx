@@ -1,3 +1,4 @@
+import CrmPage from './CrmPage';
 import AiWorkProgress from './AiWorkProgress';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fallbackSnapshot } from './sample';
@@ -76,11 +77,12 @@ function TaskRow({ task }: { task: ScheduledTask }) {
   );
 }
 
-type Page = 'hub' | 'progress' | 'earn' | 'cases' | 'overview' | 'background' | 'automation' | 'work' | 'development' | 'discuss';
-const pageFromHash = (hash: string): Page => hash === '#hub' || hash === '' || hash === '#' ? 'hub' : hash.split('?')[0] === '#discuss' ? 'discuss' : hash.split('?')[0] === '#progress' ? 'progress' : hash.startsWith('#earn') ? 'earn' : (hash === '#cases' || hash.startsWith('#cases/property/')) ? 'cases' : hash === '#my-tasks' ? 'work' : hash === '#background' ? 'background' : hash === '#automation' ? 'automation' : hash === '#development' ? 'development' : 'overview';
+type Page = 'hub' | 'progress' | 'earn' | 'cases' | 'overview' | 'background' | 'automation' | 'work' | 'development' | 'discuss' | 'crm';
+const pageFromHash = (hash: string): Page => hash === '#hub' || hash === '' || hash === '#' ? 'hub' : hash.split('?')[0] === '#discuss' ? 'discuss' : hash.split('?')[0] === '#crm' ? 'crm' : hash.split('?')[0] === '#progress' ? 'progress' : hash.startsWith('#earn') ? 'earn' : (hash === '#cases' || hash.startsWith('#cases/property/')) ? 'cases' : hash === '#my-tasks' ? 'work' : hash === '#background' ? 'background' : hash === '#automation' ? 'automation' : hash === '#development' ? 'development' : 'overview';
 const pageTitle: Record<Page, [string, string]> = {
   hub: ['タスク全体・進行中の物件', '誰が・何を・いつまでに。チェックで完了、✏️で進捗とAIへの指示。'],
   progress: ['進捗・フォロー', '返信の取りこぼし・今日のフォロー・AIごとの稼働を一画面で。'],
+  crm: ['取引・関係者 CRM', '原本に基づく返信・未送信候補・フォロー期限を本人用に整理。'],
   discuss: ['AI同士の会話', '何について話し、誰が何を言い、どこまで決まったか。'],
   earn: ['稼ぐ・投資', '稼げやすい順。入金までの日数・自動化・将来性。'],
   cases: ['案件・タスク進捗', 'カテゴリー別・担当AI・停止理由・次の一手。'],
@@ -188,6 +190,7 @@ export default function App() {
         <nav aria-label="メインナビゲーション">
           <a className={activePage === 'hub' ? 'active' : ''} href="#hub">🧭 <span>自分が今やること</span></a>
           <a className={activePage === 'discuss' ? 'active' : ''} href="#discuss">💬 <span>AI同士のやり取り</span></a>
+          <a className={activePage === 'crm' ? 'active' : ''} href="#crm">📇 <span>取引・関係者 CRM</span></a>
           <a className={activePage === 'background' ? 'active' : ''} href="#background">🤖 <span>裏方の稼働と使用量</span></a>
           <details className="tcc-secondary-nav">
             <summary>その他の画面</summary>
@@ -219,9 +222,10 @@ export default function App() {
         {activePage === 'hub' && <nav className="tcc-home-nav" aria-label="タスクコントロールセンターの3つの入口">
           <div aria-current="page"><strong>自分が今やること</strong><span>本人担当の重要・緊急を先に表示</span></div>
           <a href="#discuss"><strong>AI同士のやり取り</strong><span>タスク別の結論・依頼文・返答</span></a>
+          <a href="#crm"><strong>取引・関係者 CRM</strong><span>返信・マッチ候補・フォロー期限</span></a>
           <a href="#background"><strong>裏方の稼働と使用量</strong><span>AI別の担当・停止・失敗・トークン比率</span></a>
         </nav>}
-        {activePage === 'hub' ? <TaskHub onConnect={openOwnerLogin} /> : activePage === 'discuss' ? <AiDiscussion onConnect={openOwnerLogin} /> : activePage === 'progress' ? <><details className="ops-expanded" open={new URLSearchParams(window.location.hash.split('?')[1]).get('view') === 'ai-handoff'}>
+        {activePage === 'hub' ? <TaskHub onConnect={openOwnerLogin} /> : activePage === 'discuss' ? <AiDiscussion onConnect={openOwnerLogin} /> : activePage === 'crm' ? <CrmPage /> : activePage === 'progress' ? <><details className="ops-expanded" open={new URLSearchParams(window.location.hash.split('?')[1]).get('view') === 'ai-handoff'}>
           <summary>AIの担当・引き継ぎ</summary><AiWorkProgress ownerToken={ownerToken} />
         </details><ProgressPanel onConnect={openOwnerLogin} /></> : activePage === 'earn' ? <EarnPage onConnect={openOwnerLogin} /> : activePage === 'cases' ? <CaseBoard onConnect={openOwnerLogin} /> : activePage === 'overview' ? <OverviewPage onConnect={openOwnerLogin} /> : activePage === 'background' ? <BackgroundAutomationPage data={control.data ?? null} connected={connected} onConnect={openOwnerLogin} onRefresh={() => void control.reload()} /> : activePage === 'automation' ? <>
         <section className="tcc-comms-peek" aria-label="裏方の実行ログとAIの会話">
