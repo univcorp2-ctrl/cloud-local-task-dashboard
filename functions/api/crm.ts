@@ -1,6 +1,6 @@
 /** Owner-only CRM projection. No sending, imports, mutations or broad provider access. */
 import { authorize, jsonResponse, type AuthEnv } from '../_lib/auth';
-import {crmViews,type CrmCoverage,type CrmRow,type CrmSnapshot,type CrmView} from '../../src/crm-types';
+import {crmViews,type CrmCoverage,type CrmContacts,type CrmRow,type CrmSnapshot,type CrmView} from '../../src/crm-types';
 
 interface Env extends AuthEnv { TCC_STATE?: KVNamespace }
 export const CRM_SNAPSHOT_KEY='private:crm:v1';
@@ -22,8 +22,33 @@ function evidence(x:unknown){
     /(?:token|session|api.?key|password|credential|secret)\s*=/i.test(u.hash))throw new Error();
  return u.href;
 }
+function parseContacts(value:unknown,checkedAt:string):CrmContacts{
+ const c=obj(value), coverage=obj(c?.coverage);
+ if(!c||!coverage||!covers.includes(coverage.state as CrmCoverage['state'])||!Array.isArray(c.rows)||c.rows.length>300)throw new Error();
+ const state=coverage.state as CrmCoverage['state'];
+ const candidateCount=coverage.candidateCount;
+ if(candidateCount!==undefined&&(typeof candidateCount!=='number'||!Number.isSafeInteger(candidateCount)||candidateCount<0))throw new Error();
+ if((state==='unavailable'&&(c.rows.length||candidateCount!==undefined))||(state==='verified'&&candidateCount))throw new Error();
+ const contactText=(x:unknown,n:number)=>{
+  const value=want(x,n);
+  if(/[\p{L}\p{N}_.+%-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/u.test(value))throw new Error();
+  return value;
+ };
+ const ids=new Set<string>();
+ const rows=c.rows.map(value=>{
+  const r=obj(value);
+  if(!r||typeof r.id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,99}$/.test(r.id)||ids.has(r.id))throw new Error();
+  ids.add(r.id);
+  const observedAt=stamp(r.observedAt);
+  if(Date.parse(observedAt)>Date.parse(checkedAt)+300000)throw new Error();
+  const evidenceUrl=evidence(r.evidenceUrl);
+  if(/%40|@/i.test(evidenceUrl))throw new Error();
+  return {id:r.id,title:contactText(r.title,180),status:contactText(r.status,90),summary:contactText(r.summary,420),evidenceUrl,observedAt};
+ });
+ return {rows,coverage:{state,detail:contactText(coverage.detail,420),...(candidateCount===undefined?{}:{candidateCount})}};
+}
 export function parseCrm(raw:string,now=Date.now()):CrmSnapshot{
- if(!raw||raw.length>200000)throw new Error();
+ if(!raw||raw.length>450000)throw new Error();
  const root=obj(JSON.parse(raw));
  if(!root||!Array.isArray(root.coverage)||root.coverage.length!==crmViews.length||!Array.isArray(root.rows)||root.rows.length>300)throw new Error();
  const checkedAt=stamp(root.checkedAt);
@@ -49,7 +74,7 @@ export function parseCrm(raw:string,now=Date.now()):CrmSnapshot{
    ...(r.party===undefined||r.party===''?{}:{party:want(r.party,120)}),...(dueAt?{dueAt}:{})};
  });
  if(coverage.some(c=>c.total!==undefined&&rows.filter(r=>r.view===c.view).length>c.total))throw new Error();
- return {state:'ready',checkedAt,coverage,rows};
+ return {state:'ready',checkedAt,coverage,rows,...(root.contacts===undefined?{}:{contacts:parseContacts(root.contacts,checkedAt)})};
 }
 export const onRequest:PagesFunction<Env>=async({request,env})=>{
  const auth=await authorize(request,env);
