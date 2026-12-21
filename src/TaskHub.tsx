@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { authHeaders, useOwnerToken } from './controlState';
 import './task-hub.css';
+import DailyChecklist from './DailyChecklist';
 
 /* ───────── types ───────── */
 export type HubTask = {
@@ -345,6 +346,7 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
       </div>
       <div className="th-top-side"><button type="button" className="th-btn" onClick={() => void reload()}>↻ 更新</button><small>{fetchedAt ? `取得 ${new Date(fetchedAt).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}・2分ごと自動` : ''}</small></div>
     </div>
+    <DailyChecklist />
     {error && <p role="alert" className="th-alert">{error}</p>}
     {notice && <p role="status" className="th-notice">{notice}</p>}
 

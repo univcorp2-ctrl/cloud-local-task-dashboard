@@ -65,3 +65,9 @@ Claude Codeに既存ステータスライン保持のサニタイズラッパー
 - 共有リンク：`POST /api/share`（オーナーだけ）で `https://…/#earn=<キー>` を発行。読み取り専用で `/api/earn` だけ見られる。再発行すると古いリンクは無効。`DELETE /api/share` で無効化。キーはKV `tcc:share:earn:v1`。公開の静的ファイルやリポジトリには案件名・相手先名を置かない（このリポジトリは public）。
 - 投資案件はペーパー検証の情報だけを載せる。AIは売買しない。
 - 旧「Earn Lab 実験DB」のカテゴリー別集計（`/api/private-earnlab`）は、全体像の「くわしいデータ」の中に残した（実験DBは 2026-11-02 で更新が止まっている）。
+
+## 2026-12-21｜#hub「今日やること」チェックリスト
+
+- 画面：`#hub` 最上部 `src/DailyChecklist.tsx`。チェックは即保存（失敗時は元に戻して表示）、端末にも最後の状態を保持。
+- API：`functions/api/private-daily.ts`（本人トークンでGET/PATCH、PUTは本人またはエージェントトークン）。個人情報を含むため公開リポジトリ・静的JSONには置かず KV `TCC_STATE` に保存。
+- 毎朝の書き込み：KVキー `private:daily:list:YYYY-MM-DD` に `{"markdown":"<Obsidianデイリーノート全文>","updatedAt":"<ISO>"}` を書く（Cloudflare KV API か `PUT /api/private-daily {date, markdown}`）。`- [ ]` / `- [x]` 行と `##` 見出しだけを読む。チェック状態は `private:daily:checks:YYYY-MM-DD`。当日分が無ければ直近7日の最新を「今日分未着」と表示。
