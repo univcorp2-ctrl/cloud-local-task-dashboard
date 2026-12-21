@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-21T10:17:00.435031Z",
+  "checkedAt": "2026-12-21T10:27:39.155Z",
   "bots": [
     {
       "id": "dot",
@@ -33,8 +33,8 @@
       "id": "muse",
       "authStatus": "ok",
       "authCheckedAt": "2026-12-21T10:17:00.435031Z",
-      "lastSlackPostAt": "2026-12-21T09:48:42.040799Z",
-      "evidence": "TCC heartbeat, Slack auth.test identity and latest Slack post verified."
+      "lastSlackPostAt": "2026-12-21T10:26:21.649999Z",
+      "evidence": "TCC heartbeat, Slack auth.test identity, and exact UTF-8 Japanese thread post verified."
     }
   ]
 }
