@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-21T10:27:39.155Z",
+  "checkedAt": "2026-12-21T10:30:54.509Z",
   "bots": [
     {
       "id": "dot",
@@ -11,28 +11,28 @@
     {
       "id": "ollama",
       "authStatus": "ok",
-      "authCheckedAt": "2026-12-21T10:17:00.435031Z",
+      "authCheckedAt": "2026-12-21T10:30:54.509Z",
       "lastSlackPostAt": "2026-12-21T09:31:57.869959Z",
       "evidence": "Windows Task, local API and Slack auth.test identity matched."
     },
     {
       "id": "claude-duet",
       "authStatus": "ok",
-      "authCheckedAt": "2026-12-21T10:17:00.435031Z",
+      "authCheckedAt": "2026-12-21T10:30:54.509Z",
       "lastSlackPostAt": "2026-12-21T05:27:02Z",
       "evidence": "Slack auth.test identity matched; runtime heartbeat not reported."
     },
     {
       "id": "grok",
       "authStatus": "ok",
-      "authCheckedAt": "2026-12-21T10:17:00.435031Z",
+      "authCheckedAt": "2026-12-21T10:30:54.509Z",
       "lastSlackPostAt": "2026-12-21T05:31:45Z",
       "evidence": "Slack auth.test identity matched; runtime heartbeat not reported."
     },
     {
       "id": "muse",
       "authStatus": "ok",
-      "authCheckedAt": "2026-12-21T10:17:00.435031Z",
+      "authCheckedAt": "2026-12-21T10:30:54.509Z",
       "lastSlackPostAt": "2026-12-21T10:26:21.649999Z",
       "evidence": "TCC heartbeat, Slack auth.test identity, and exact UTF-8 Japanese thread post verified."
     }
