@@ -1,3 +1,5 @@
+import {ownerView} from './owner-login-target';
+
 const DASHBOARD_PATH='/api/private-kanashin';
 const FALLBACK=DASHBOARD_PATH+'?mode=inventory&bank=all';
 
@@ -24,9 +26,14 @@ export function propertyLoginError(value: unknown): string {
   return typeof value==='string'&&Object.hasOwn(loginErrors,value)?value:'login_unavailable';
 }
 
-export function propertyLoginPage(options: {ownerVerified?: boolean; requestUrl?: URL} = {}): Response {
-  const {ownerVerified=false,requestUrl}=options;
-  const returnTo=propertyLoginTarget(requestUrl?requestUrl.pathname+requestUrl.search:null);
+export function propertyLoginPage(options: {ownerVerified?: boolean; requestUrl?: URL; controlCenterView?: string} = {}): Response {
+  const {ownerVerified=false,requestUrl,controlCenterView}=options;
+  const isControl=controlCenterView!==undefined;
+  const brand=isControl?'タスクコントロールセンター':'物件ダッシュボード';
+  const view=ownerView(controlCenterView);
+  const dashboardAfterRegister=isControl?'/#'+view:'';
+  const openRegistration=isControl&&requestUrl?.searchParams.get('register')==='1';
+  const returnTo=isControl?'/api/owner-login?view='+view:propertyLoginTarget(requestUrl?requestUrl.pathname+requestUrl.search:null);
   const safeTarget=returnTo.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   const errorCode=requestUrl?.searchParams.get('login_error');
   const loginStatus=errorCode?loginErrors[propertyLoginError(errorCode)]:'';
@@ -35,7 +42,7 @@ export function propertyLoginPage(options: {ownerVerified?: boolean; requestUrl?
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>物件ダッシュボード｜ログイン・新規登録</title>
+<title>${brand}｜ログイン・新規登録</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f6f5ef;color:#213631;font:16px/1.6 system-ui,sans-serif}
@@ -50,7 +57,7 @@ button:disabled{opacity:.5}
 </style>
 </head>
 <body><main><section>
-<h1>物件ダッシュボード</h1>
+<h1>${brand}</h1>
 <form id="login" method="post" action="/api/password-login" novalidate>
   <input type="hidden" name="returnTo" value="${safeTarget}">
   <label for="email">メールアドレス</label>
@@ -60,9 +67,9 @@ button:disabled{opacity:.5}
   <button type="submit">ログイン</button>
 </form>
 <p id="status" role="status">${loginStatus}</p>
-<button type="button" id="show-register" class="secondary">新規登録</button>
+<button type="button" id="show-register" class="secondary">${isControl?'パスワードを設定・再設定':'新規登録'}</button>
 <form id="register"${ownerVerified ? '' : ' hidden'}>
-  <h2>新規登録</h2>
+  <h2>${isControl?'パスワードを設定・再設定':'新規登録'}</h2>
   <p id="reg-help">メールアドレスとパスワードを入力してください。確認コードをメールで送ります。</p>
   <label for="reg-email">メールアドレス</label>
   <input id="reg-email" type="email" inputmode="email" autocapitalize="none" autocomplete="username" required>
@@ -123,6 +130,8 @@ function error(status, kind) {
 }
 function openDashboard() {
   try { localStorage.removeItem('tcc-access-token-v1'); } catch {}
+  const ownerReturn = '${dashboardAfterRegister}';
+  if (ownerReturn) { location.replace(ownerReturn); return; }
   const target = new URL(location.href);
   target.searchParams.delete('register');
   target.hash = '';
@@ -176,6 +185,21 @@ async function registerOperation(action) {
     g('back-login').disabled = false;
   }
 }
+if ('${dashboardAfterRegister}') g('login').onsubmit = async event => {
+  event.preventDefault();
+  const form = g('login');
+  const btn = form.querySelector('button[type=submit]');
+  btn.disabled = true;
+  g('status').textContent = '';
+  try {
+    const result = await post('/api/password-login', {email:g('email').value,password:g('password').value});
+    if (result.ok) {
+      g('password').value = '';
+      openDashboard();
+    } else error(g('status'),result.data.error);
+  } catch { error(g('status')); }
+  finally { btn.disabled = false; }
+};
 g('show-register').onclick = () => {
   if (!g('reg-email').value) g('reg-email').value = g('email').value;
   showRegister(true);
@@ -223,6 +247,7 @@ g('register').onsubmit = event => {
 };
 if (verifiedOwner) showRegister(true);
 else if (/^[a-f0-9]{64}$/.test(invite)) void checkInvite();
+else if (${openRegistration===true}) showRegister(true);
 </script></body></html>`;
   return new Response(html, {
     status: 200,

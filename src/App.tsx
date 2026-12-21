@@ -97,6 +97,8 @@ export default function App() {
   const [connectOpen, setConnectOpen] = useState(false);
   const [ownerToken] = useOwnerToken();
   const connected = useConnected();
+  const ownerLoginHref = '/api/owner-login?view='+encodeURIComponent(activePage==='work'?'my-tasks':activePage);
+  const openOwnerLogin = () => window.location.assign(ownerLoginHref);
   const control = useControlState(120_000);
   const [snapshot, setSnapshot] = useState<TaskSnapshot>({ ...fallbackSnapshot, generatedAt: '', agents: [], tasks: [] });
   const [query, setQuery] = useState('');
@@ -199,7 +201,7 @@ export default function App() {
           </details>
           <SortableSidebar />
         </nav>
-        <div className="sidebar-foot"><span className="live-dot" /> 60秒ごとに自動更新<br /><button type="button" className="sidebar-connect" onClick={() => setConnectOpen(true)}>{ownerToken || connected ? '● 接続済み・設定' : '○ 接続（トークン）'}</button></div>
+        <div className="sidebar-foot"><span className="live-dot" /> 60秒ごとに自動更新<br /><a className="sidebar-connect" href={ownerLoginHref}>メール・パスワードでログイン</a>{(ownerToken || connected) && <><br /><button type="button" className="sidebar-connect" onClick={() => setConnectOpen(true)}>接続済み端末の詳細設定</button></>}</div>
       </aside>
 
       <main>
@@ -219,9 +221,9 @@ export default function App() {
           <a href="#discuss"><strong>AI同士のやり取り</strong><span>タスク別の結論・依頼文・返答</span></a>
           <a href="#background"><strong>裏方の稼働と使用量</strong><span>AI別の担当・停止・失敗・トークン比率</span></a>
         </nav>}
-        {activePage === 'hub' ? <TaskHub onConnect={() => setConnectOpen(true)} /> : activePage === 'discuss' ? <AiDiscussion onConnect={() => setConnectOpen(true)} /> : activePage === 'progress' ? <><details className="ops-expanded" open={new URLSearchParams(window.location.hash.split('?')[1]).get('view') === 'ai-handoff'}>
+        {activePage === 'hub' ? <TaskHub onConnect={openOwnerLogin} /> : activePage === 'discuss' ? <AiDiscussion onConnect={openOwnerLogin} /> : activePage === 'progress' ? <><details className="ops-expanded" open={new URLSearchParams(window.location.hash.split('?')[1]).get('view') === 'ai-handoff'}>
           <summary>AIの担当・引き継ぎ</summary><AiWorkProgress ownerToken={ownerToken} />
-        </details><ProgressPanel onConnect={() => setConnectOpen(true)} /></> : activePage === 'earn' ? <EarnPage onConnect={() => setConnectOpen(true)} /> : activePage === 'cases' ? <CaseBoard onConnect={() => setConnectOpen(true)} /> : activePage === 'overview' ? <OverviewPage onConnect={() => setConnectOpen(true)} /> : activePage === 'background' ? <BackgroundAutomationPage data={control.data ?? null} connected={connected} onConnect={() => setConnectOpen(true)} onRefresh={() => void control.reload()} /> : activePage === 'automation' ? <>
+        </details><ProgressPanel onConnect={openOwnerLogin} /></> : activePage === 'earn' ? <EarnPage onConnect={openOwnerLogin} /> : activePage === 'cases' ? <CaseBoard onConnect={openOwnerLogin} /> : activePage === 'overview' ? <OverviewPage onConnect={openOwnerLogin} /> : activePage === 'background' ? <BackgroundAutomationPage data={control.data ?? null} connected={connected} onConnect={openOwnerLogin} onRefresh={() => void control.reload()} /> : activePage === 'automation' ? <>
         <section className="tcc-comms-peek" aria-label="裏方の実行ログとAIの会話">
           <div className="tcc-comms-heading"><h2>AI稼働ログ</h2><a className="th-btn" href="#discuss">テーマ別の会話を開く →</a></div>
           {aiBoard.length > 0 ? <ul>{aiBoard.map((event,i) => <li key={event.at + ':' + i}>
@@ -229,7 +231,7 @@ export default function App() {
             <span>{event.message}</span>
           </li>)}</ul> : <p>{control.data?.authenticated ? '新しい連絡ログはありません。過去の議論は上のリンクから開けます。' : '連絡ログと議論の本文は本人接続後に表示します。'}</p>}
         </section>
-        <JobsPanel data={control.data ?? null} connected={connected} onConnect={() => setConnectOpen(true)} />
+        <JobsPanel data={control.data ?? null} connected={connected} onConnect={openOwnerLogin} />
         <TokenUsagePanel />
         <details className="ops-expanded">
           <summary>☷ 旧インベントリ（10/20時点の固定データ・名前非表示）・リポジトリ一覧を開く <span>{totals.total} 件</span></summary>

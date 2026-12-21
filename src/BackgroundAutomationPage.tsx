@@ -113,7 +113,7 @@ export default function BackgroundAutomationPage({
             担当AI別（Dots／Claude／Muse／Antigravity／Codex／廃止）の定期タスク名と実行履歴は認証後に表示されます
             （現在 {data?.jobCounts?.total ?? '—'} 件を監視・失敗 {data?.jobCounts?.failed ?? '—'} 件）。
           </p>
-          <button type="button" className="bg-primary-btn" onClick={onConnect}>接続して表示する</button>
+          <button type="button" className="bg-primary-btn" onClick={onConnect}>メール・パスワードでログイン</button>
         </div>
       </section>
     );

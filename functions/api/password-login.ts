@@ -1,4 +1,5 @@
 import {passwordLogin,type PasswordEnv} from '../_lib/password-owner';
+import {ownerLoginTarget} from '../_lib/owner-login-target';
 import {propertyLoginError,propertyLoginTarget} from '../_lib/property-login';
 
 export const onRequestPost:PagesFunction<PasswordEnv>=async({request,env})=>{
@@ -22,14 +23,15 @@ export const onRequestPost:PagesFunction<PasswordEnv>=async({request,env})=>{
  const raw=await request.text();
  if(raw.length>4096)return failure(fallback,'invalid_request');
  const form=new URLSearchParams(raw);
- const target=propertyLoginTarget(form.get('returnTo'));
+ const ownerTarget=ownerLoginTarget(form.get('returnTo'));
+ const target=ownerTarget?.login??propertyLoginTarget(form.get('returnTo'));
  const headers=new Headers(request.headers);
  headers.set('Content-Type','application/json');
  headers.delete('Content-Length');
  const response=await passwordLogin(new Request(request.url,{
   method:'POST',headers,body:JSON.stringify({email:form.get('email'),password:form.get('password')}),
  }),env);
- if(response.ok)return redirect(target,new Headers(response.headers));
+ if(response.ok)return redirect(ownerTarget?.dashboard??target,new Headers(response.headers));
  const data=await response.json() as {error?:unknown};
  return failure(target,data.error);
 };
