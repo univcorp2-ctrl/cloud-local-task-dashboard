@@ -9,9 +9,9 @@ from urllib import error, request
 
 ENDPOINT = "https://cloud-local-task-dashboard.pages.dev/api/ai-discussion/agent"
 MAX_LINE = 65536
-MAX_RESPONSE = 131072
+MAX_RESPONSE = 262144
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
-AGENTS = frozenset(("muse", "antigravity", "claude-duet", "ollama", "dot"))
+AGENTS = frozenset(("muse", "antigravity", "claude-duet", "ollama", "grok", "gemini", "dot"))
 MAX_POSITION = len(AGENTS) * 2 - 1
 ID_PATTERN = r"(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"
 TOKEN_PATTERN = r"ad_[0-9a-f]{64}"

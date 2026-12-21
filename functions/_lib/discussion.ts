@@ -1,6 +1,6 @@
 import { jsonResponse } from './auth';
 
-export const agents = ['muse', 'antigravity', 'claude-duet', 'ollama', 'dot'] as const;
+export const agents = ['muse', 'antigravity', 'claude-duet', 'ollama', 'grok', 'gemini', 'dot'] as const;
 export type Agent = (typeof agents)[number];
 export const maxDiscussionTurns = agents.length * 2;
 export const validAgent = (v: unknown): v is Agent => agents.includes(v as Agent);
@@ -15,6 +15,8 @@ const roles: Record<Agent, string> = {
   antigravity: '反証：前の案を検証し、反例と現実的な代案を出す',
   'claude-duet': '独立レビュー：事実と仮定を分け、判断を変える確認事項を示す',
   ollama: 'ローカルレビュー：論点と掲載済みの発言だけを読み、未確認事項と安全な次の一手を示す',
+  grok: '反対材料：有力な反論と、結論が変わる条件を挙げる',
+  gemini: '別視点：代替案と確認すべき根拠を挙げる',
   dot: '取りまとめ：各発言の合意・反対意見を分け、いつ誰が何をするかを提案する',
 };
 export function makePlan(participants: unknown, rounds: unknown) {
