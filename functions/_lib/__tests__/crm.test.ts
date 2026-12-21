@@ -50,3 +50,24 @@ describe('owner-only CRM',()=>{
   expect(parseCrm(JSON.stringify({...data,coverage:dueCover,rows:[{...item,dueAt:check}]})).rows).toHaveLength(1);
  });
 });
+
+describe('CRM confirmed contacts projection',()=>{
+ const row={id:'contact-1',title:'架空の関係者',status:'返信確認済み',summary:'返信を原本で確認',evidenceUrl:'https://mail.google.com/mail/u/0/#all/fixture',observedAt:base.observedAt};
+ const contacts={coverage:{state:'partial',detail:'架空の照合範囲',candidateCount:154},rows:[row]};
+ it('keeps legacy snapshots compatible and candidate counts separate from confirmed owner-only rows',async()=>{
+  expect(parseCrm(JSON.stringify(data)).contacts).toBeUndefined();
+  const {request,get}=setup(JSON.stringify({...data,contacts:{...contacts,rows:[{...row,body:'not exposed',email:'fixture@example.test'}]}}));
+  expect((await request(agent)).status).toBe(403);
+  expect(get).not.toHaveBeenCalled();
+  const response=await request(owner);
+  expect(response.headers.get('Cache-Control')).toContain('no-store');
+  expect((await response.json()).contacts).toEqual(contacts);
+ });
+ it('rejects duplicate contacts and raw addresses or unverified contact rows',()=>{
+  for(const bad of [{...contacts,rows:[row,row]},{...contacts,rows:[{...row,title:'fixture@example.test'}]},
+    {...contacts,rows:[{...row,evidenceUrl:base.evidenceUrl}]},{...contacts,coverage:{state:'unavailable',detail:'fake'}},
+    {...contacts,coverage:{state:'verified',detail:'fake',candidateCount:154}}]){
+   expect(()=>parseCrm(JSON.stringify({...data,contacts:bad}))).toThrow();
+  }
+ });
+});
