@@ -46,3 +46,19 @@ it('paginates all loaded rows and explicitly separates known historical total',a
  expect(screen.getByText('架空返信 26')).toBeVisible();
  expect(screen.getByRole('button',{name:'次のページ'})).toBeDisabled();
 });
+
+it('separates confirmed contacts from unclassified candidates and filters confirmed rows',async()=>{
+ const at='2026-01-02T12:00:00Z';
+ const row={id:'contact-1',title:'架空の連絡先',status:'返信受領',summary:'架空の要約',evidenceUrl:'https://mail.google.com/mail/u/0/#all/fixture',observedAt:at};
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValue(Response.json({state:'ready',checkedAt:at,coverage:[],rows:[],
+   contacts:{coverage:{state:'partial',detail:'照合範囲',candidateCount:154},rows:[row,{...row,id:'contact-2',title:'架空の停止先',status:'停止済み'}]}})));
+ render(<CrmPage/>);
+ fireEvent.click(await screen.findByRole('button',{name:'顧客一覧'}));
+ expect(screen.getByRole('button',{name:'確認済み 2件'})).toHaveAttribute('aria-pressed','true');
+ fireEvent.change(screen.getByRole('combobox',{name:'状態で絞り込む'}),{target:{value:'停止済み'}});
+ expect(screen.getByText('架空の停止先')).toBeVisible();
+ expect(screen.queryByText('架空の連絡先')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'要分類 154件'}));
+ expect(screen.getByText(/顧客数に加えていません/)).toBeVisible();
+ expect(screen.queryByText('架空の停止先')).not.toBeInTheDocument();
+});
