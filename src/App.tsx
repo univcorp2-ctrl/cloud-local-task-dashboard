@@ -5,8 +5,9 @@ import { fallbackSnapshot } from './sample';
 import TokenUsagePanel from './TokenUsagePanel';
 import QuotaStrip from './QuotaStrip';
 import OverviewPage from './OverviewPage';
+import BotStatusPanel, { type BotStatusSnapshot } from './BotStatusPanel';
 import ConnectDialog from './ConnectDialog';
-import { capturePairFromHash, captureShareFromHash, captureTokenFromUrl, fmtJst, useControlState, useOwnerToken } from './controlState';
+import { capturePairFromHash, captureShareFromHash, captureTokenFromUrl, fmtJst, useControlState, useOwnerToken, type AgentBeat } from './controlState';
 import EarnPage from './EarnPage';
 import SortableSidebar from './SortableSidebar';
 import './sidebar-sort.css';
@@ -102,6 +103,25 @@ export default function App() {
   const ownerLoginHref = '/api/owner-login?view='+encodeURIComponent(activePage==='work'?'my-tasks':activePage);
   const openOwnerLogin = () => window.location.assign(ownerLoginHref);
   const control = useControlState(120_000);
+  const [botAgents, setBotAgents] = useState<AgentBeat[]>([]);
+  const [botOllama, setBotOllama] = useState<{ status: string; updatedAt: string | null } | null>(null);
+  const [botSnapshot, setBotSnapshot] = useState<BotStatusSnapshot | null>(null);
+  useEffect(() => {
+    let active = true;
+    const read = async (url: string): Promise<Record<string, unknown> | null> => {
+      try { const response = await fetch(url, { cache: 'no-store' }); return response.ok ? await response.json() as Record<string, unknown> : null; } catch { return null; }
+    };
+    const refresh = async () => {
+      const [state, ollama, snapshot] = await Promise.all([read('/api/state'), read('/api/ollama-health'), read('/data/bot-status.json')]);
+      if (!active) return;
+      setBotAgents(Array.isArray(state?.agents) ? state.agents as unknown as AgentBeat[] : []);
+      setBotOllama(ollama && typeof ollama.status === 'string' ? { status: ollama.status, updatedAt: typeof ollama.updatedAt === 'string' ? ollama.updatedAt : null } : null);
+      setBotSnapshot(snapshot && Array.isArray(snapshot.bots) && typeof snapshot.checkedAt === 'string' ? snapshot as unknown as BotStatusSnapshot : null);
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 60_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
   const [snapshot, setSnapshot] = useState<TaskSnapshot>({ ...fallbackSnapshot, generatedAt: '', agents: [], tasks: [] });
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<'all' | TaskStatus>('all');
@@ -225,6 +245,7 @@ export default function App() {
           <a href="#crm"><strong>取引・関係者 CRM</strong><span>返信・マッチ候補・フォロー期限</span></a>
           <a href="#background"><strong>裏方の稼働と使用量</strong><span>AI別の担当・停止・失敗・トークン比率</span></a>
         </nav>}
+        {activePage === 'hub' && <BotStatusPanel agents={botAgents.length ? botAgents : control.data?.agents ?? []} ollama={botOllama} snapshot={botSnapshot} />}
         {activePage === 'hub' ? <TaskHub onConnect={openOwnerLogin} /> : activePage === 'discuss' ? <AiDiscussion onConnect={openOwnerLogin} /> : activePage === 'crm' ? <CrmPage /> : activePage === 'progress' ? <><details className="ops-expanded" open={new URLSearchParams(window.location.hash.split('?')[1]).get('view') === 'ai-handoff'}>
           <summary>AIの担当・引き継ぎ</summary><AiWorkProgress ownerToken={ownerToken} />
         </details><ProgressPanel onConnect={openOwnerLogin} /></> : activePage === 'earn' ? <EarnPage onConnect={openOwnerLogin} /> : activePage === 'cases' ? <CaseBoard onConnect={openOwnerLogin} /> : activePage === 'overview' ? <OverviewPage onConnect={openOwnerLogin} /> : activePage === 'background' ? <BackgroundAutomationPage data={control.data ?? null} connected={connected} onConnect={openOwnerLogin} onRefresh={() => void control.reload()} /> : activePage === 'automation' ? <>

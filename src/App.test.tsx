@@ -1,7 +1,9 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import App from './App';
 import { fallbackSnapshot } from './sample';
+
+vi.mock('./TaskHub', () => ({ default: () => null }));
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => fallbackSnapshot }));
@@ -35,4 +37,27 @@ test('only renders communication entries with the authenticated control snapshot
   authorized = true;
   render(<App />);
   expect(await screen.findByText(event.message)).toBeInTheDocument();
+});
+test('renders the public BOT status panel on the default hub route', async () => {
+  window.location.hash = '';
+  const now = new Date().toISOString();
+  const snapshot = { checkedAt: now, bots: [
+    { id: 'dot', authStatus: 'unknown', authCheckedAt: null, lastSlackPostAt: now, evidence: 'Slack post verified.' },
+    { id: 'ollama', authStatus: 'ok', authCheckedAt: now, lastSlackPostAt: now, evidence: 'Local API and Slack auth.test.' },
+    { id: 'claude-duet', authStatus: 'ok', authCheckedAt: now, lastSlackPostAt: now, evidence: 'Slack auth.test.' },
+    { id: 'grok', authStatus: 'ok', authCheckedAt: now, lastSlackPostAt: now, evidence: 'Slack auth.test.' },
+    { id: 'muse', authStatus: 'ok', authCheckedAt: now, lastSlackPostAt: now, evidence: 'TCC heartbeat and Slack auth.test.' },
+  ] };
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    const url = String(input);
+    if (url.startsWith('/api/state')) return Response.json({ agents: [{ name: 'muse', status: 'idle', lastSeenAt: now }], tasks: [], jobs: [], events: [], authenticated: false });
+    if (url.startsWith('/api/ollama-health')) return Response.json({ status: 'running', updatedAt: now });
+    if (url.startsWith('/data/bot-status.json')) return Response.json(snapshot);
+    return Response.json(fallbackSnapshot);
+  }));
+  render(<App />);
+  const panel = await screen.findByRole('region', { name: 'BOT\u7a3c\u50cd\u72b6\u614b' });
+  for (const name of ['DOT', 'Ollama', 'Claude Duet', 'Grok', 'Muse']) expect(within(panel).getByText(name)).toBeInTheDocument();
+  expect(within(panel).getByText('\u7a3c\u50cd\u4e2d')).toBeInTheDocument();
+  expect(within(panel).getByText('\u5f85\u6a5f\u4e2d')).toBeInTheDocument();
 });

@@ -13,7 +13,7 @@ type OllamaHealth = { status?: string; updatedAt?: string | null } | null;
 type BotId = BotStatusObservation['id'];
 const JP = {
   section: 'BOT\u7a3c\u50cd\u72b6\u614b',
-  refresh: '\u72b6\u614bAPI\u30fbheartbeat\u306f60\u79d2\u66f4\u65b0',
+  refresh: '\u72b6\u614bAPI\u306f60\u79d2、heartbeat\u306f120\u79d2以内\u66f4\u65b0',
   explanation: '\u300c\u672a\u5831\u544a\u300d\u306f\u505c\u6b62\u3092\u610f\u5473\u3057\u307e\u305b\u3093\u3002\u5b9f\u6e2cheartbeat\u304c\u306a\u3044BOT\u306f\u7a3c\u50cd\u4e2d\u3068\u63a8\u5b9a\u305b\u305a\u3001Slack\u8a8d\u8a3c\u30fb\u6700\u7d42\u6295\u7a3f\u3068\u5206\u3051\u3066\u8868\u793a\u3057\u307e\u3059\u3002',
   running: '\u7a3c\u50cd\u4e2d', ok: '\u6b63\u5e38', error: '\u30a8\u30e9\u30fc', stale: '\u66f4\u65b0\u9045\u5ef6', unknown: '\u672a\u78ba\u8a8d',
   idle: '\u5f85\u6a5f\u4e2d', blocked: '\u8981\u5bfe\u5fdc', offline: '\u505c\u6b62', unreported: '\u672a\u5831\u544a',
