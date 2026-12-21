@@ -4,7 +4,7 @@ import AiDiscussion from './AiDiscussion';
 import AiWorkProgress from './AiWorkProgress';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); history.replaceState(null,'','#discuss'); });
 const id='5d2f3c3d-08be-4dc6-b040-00277b110011';
-const agents=['muse','antigravity','claude-duet','ollama','dot'].map(id=>({id,configured:false,lastSeen:null,lastReply:null}));
+const agents=['muse','antigravity','claude-duet','ollama','grok','gemini','dot'].map(id=>({id,configured:false,lastSeen:null,lastReply:null}));
 it('requires owner sign-in rather than fake results', async () => {
   vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('{}',{status:401})));
   const connect=vi.fn();
@@ -36,11 +36,13 @@ it('starts the selected task only with explicit sharing and displays the actual 
   fireEvent.change(screen.getByLabelText('各AIに共有する論点'),{target:{value:'前提は架空です'}});
   const ollama=screen.getByRole('checkbox',{name:/Ollama/});
   expect(ollama).not.toBeChecked();
+  expect(screen.getByRole('checkbox',{name:/Grok/})).not.toBeChecked();
+  expect(screen.getByRole('checkbox',{name:/Gemini/})).not.toBeChecked();
   fireEvent.click(ollama);
   const start=screen.getByRole('button',{name:'議論を開始'});
   expect(start).toBeDisabled();
   fireEvent.click(screen.getByText('AIの接続状況と設定'));
-  expect(within(screen.getByRole('list',{name:'各AIの実接続状況'})).getAllByText(/未接続/)).toHaveLength(5);
+  expect(within(screen.getByRole('list',{name:'各AIの実接続状況'})).getAllByText(/未接続/)).toHaveLength(7);
   fireEvent.click(screen.getByLabelText(/タスク名・論点・議論中の発言を/));
   fireEvent.click(start);
   expect((await screen.findAllByText('検証条件を比較する')).some(node => node.closest('.ai-debate-outcome'))).toBe(true);

@@ -3,10 +3,10 @@
   "title": "TCC｜タスク別AI議論",
   "priority": "高",
   "confidence": "実装・試験対象／実AI接続未検証",
-  "executionStatus": "4つの実AI接続は未検証",
-  "nextAction": "Muse・Antigravity・Claude Duet・Dotを個別に接続し、端末から本物の発言と順序を検証",
-  "lastActionResult": "タスクから議論を開始、個別認証・発言履歴・接続状態・停止機能を実装",
-  "inspectedAt": "2026-12-17T03:19:00Z",
+  "executionStatus": "7つの実AIクライアント投稿は個別検証が必要",
+  "nextAction": "個別端末の指紋を登録し、本人用の検証用スレッドで各クライアントの発言と順序を確認",
+  "lastActionResult": "Grok・Geminiを任意参加に追加。個別認証、接続と実発言の区別を維持",
+  "inspectedAt": "2026-12-21T04:48:00Z",
   "phase": "検証",
   "links": [
     {

@@ -47,6 +47,28 @@ describe('task-bound AI discussion', () => {
     expect((await a(token,{action:'poll'})).status).toBe(401);
     expect((await o({action:'pair',agent:'made-up'})).status).toBe(400);
   });
+  it('preserves separate Grok and Gemini identities in a 14-turn plan', async () => {
+    const {o,a,pair,create}=setup();
+    const order=['muse','antigravity','claude-duet','ollama','grok','gemini','dot'];
+    const keys={};
+    for (const name of order) keys[name]=await pair(name);
+    expect(keys.grok).not.toEqual(keys.gemini);
+    const id=await create(order,2);
+    for (let position=0;position<14;position++) {
+      const current=order[position%order.length];
+      const {agent:identity,job}=await (await a(keys[current],{action:'poll',expectedAgent:current})).json();
+      expect(identity).toBe(current);
+      expect(job.position).toBe(position);
+      if (current==='gemini') expect(job.previous[position-1]).toMatchObject({agent:'grok'});
+      const reply={action:'reply',id,position,claim:job.claim,reply:'synthetic endpoint test '+position,evidenceId:'fixture-'+position};
+      const wrong=current==='grok'?'gemini':'grok';
+      expect((await a(keys[wrong],reply)).status).toBe(409);
+      expect((await a(keys[current],reply)).status).toBe(200);
+    }
+    const view=await (await o()).json();
+    expect(view.discussions[0].turns.map(t=>t.agent)).toEqual([...order,...order]);
+    for (const name of ['grok','gemini']) expect(view.agents.find(a=>a.id===name)).toMatchObject({configured:true,lastReply:expect.any(String)});
+  });
   it('registers an independent Ollama device and records its real API path in a 10-turn plan', async () => {
     const {o,a,pair,create}=setup();
     const order=['muse','antigravity','claude-duet','ollama','dot'];
