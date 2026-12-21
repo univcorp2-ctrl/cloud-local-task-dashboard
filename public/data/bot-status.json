@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-21T10:57:41.557Z",
+  "checkedAt": "2026-12-21T11:02:44.000Z",
   "bots": [
     {
       "id": "dot",
@@ -11,30 +11,30 @@
     {
       "id": "ollama",
       "authStatus": "ok",
-      "authCheckedAt": "2026-12-21T10:57:41.557Z",
-      "lastSlackPostAt": "2026-12-21T10:44:05.212529Z",
-      "evidence": "Windows Task, local API and Slack auth.test identity matched; latest #ai-review post verified."
+      "authCheckedAt": "2026-12-21T11:02:06.4491038Z",
+      "lastSlackPostAt": "2026-12-21T11:02:06.334399Z",
+      "evidence": "Worker auth.test identity matched; BOT-ID correction reply in the target thread and Slack readback verified at 20:02 JST; runtime heartbeat not independently refreshed."
     },
     {
       "id": "claude-duet",
       "authStatus": "ok",
-      "authCheckedAt": "2026-12-21T10:57:41.557Z",
-      "lastSlackPostAt": "2026-12-21T10:52:38.409349Z",
-      "evidence": "Slack auth.test identity matched; latest #ai-review post verified; runtime heartbeat not reported."
+      "authCheckedAt": "2026-12-21T11:01:39.4277481Z",
+      "lastSlackPostAt": "2026-12-21T11:01:39.378809Z",
+      "evidence": "Worker auth.test identity matched; own-Bot reply in the target thread and Slack readback verified at 20:01 JST; runtime heartbeat not reported."
     },
     {
       "id": "grok",
       "authStatus": "ok",
-      "authCheckedAt": "2026-12-21T10:57:41.557Z",
-      "lastSlackPostAt": "2026-12-21T10:51:38.929249Z",
-      "evidence": "Slack auth.test identity matched; latest #ai-review post verified; runtime heartbeat not reported."
+      "authCheckedAt": "2026-12-21T11:01:57.9844760Z",
+      "lastSlackPostAt": "2026-12-21T11:01:57.943359Z",
+      "evidence": "Worker auth.test identity matched; own-Bot reply in the target thread and Slack readback verified at 20:01 JST; Track B commit and test evidence remain unreported."
     },
     {
       "id": "muse",
       "authStatus": "ok",
       "authCheckedAt": "2026-12-21T10:57:41.557Z",
       "lastSlackPostAt": "2026-12-21T10:56:40.679949Z",
-      "evidence": "Slack auth.test identity matched; Muse-authenticated Worker MCP updated the existing thread reply and posted a targeted follow-up; exact Japanese text read back."
+      "evidence": "Slack auth.test identity matched at 19:57 JST; Muse BOT target-thread reply and follow-up were read back. Transport for those specific messages was not independently proven."
     }
   ]
 }
