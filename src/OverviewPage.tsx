@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import QuotaGauges from './QuotaGauges';
 import OllamaHealth from './OllamaHealth';
+import BotStatusPanel, { type BotStatusSnapshot } from './BotStatusPanel';
 import DashboardDirectory from './DashboardDirectory';
 import EarnLabPanel, { type EarnLab } from './EarnLabPanel';
 import { EarnSummary } from './EarnPage';
@@ -66,6 +67,7 @@ export default function OverviewPage({ onConnect }: { onConnect: () => void }) {
   const { data: state, error: stateError } = useControlState(60_000);
   const token = useConnected();
   const ollama = useJson<{status: string; updatedAt: string | null}>('/api/ollama-health', 60_000);
+  const botStatus = useJson<BotStatusSnapshot>('/data/bot-status.json', 60_000);
   const tasks = useJson<TaskSnapshot>('/data/tasks.json', 120_000);
   const dev = useJson<DevCatalog>('/data/development-progress.json', 180_000);
   const estate = useJson<External>('/api/external/estateboard', 300_000);
@@ -115,6 +117,8 @@ export default function OverviewPage({ onConnect }: { onConnect: () => void }) {
           <em>この端末をつなぐ →</em>
         </button>}
       </section>
+
+      <BotStatusPanel agents={state?.agents ?? []} ollama={ollama.data} snapshot={botStatus.data} />
 
       <EarnSummary onConnect={onConnect} />
 
