@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import TaskHub, { bucketOf, daysUntil, groupChildren, isHiro, jstDate, matches, who, type HubTask } from './TaskHub';
 
@@ -94,6 +94,7 @@ it('separates personal urgent work from equally urgent AI and external work', ()
 });
 
 it('shows source freshness and real repair evidence even if deals fail',async()=>{
+ cleanup();
  const task={...base,id:'freshness-fixture',assignedAi:'👤 Hiro',nextAction:'原本を検証して次工程へ',lastEditedAt:'2026-11-01T00:00:00Z',evidenceUrl:'https://github.com/example/test/pull/1'};
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
   if(url.startsWith('/api/private-deals'))throw Error('separate source failure');
