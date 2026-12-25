@@ -127,13 +127,13 @@ export function useControlState(intervalMs = 60_000) {
   const load = useCallback(async () => {
     try {
       const response = await fetch('/api/state?t=' + Date.now(), { cache: 'no-store', credentials: 'same-origin', headers: authHeaders() });
-      if (response.status === 401 || response.status === 403) { saveToken(''); serverConnected = false; throw new Error('トークンが無効です。再接続してください'); }
+      if (response.status === 401 || response.status === 403) { saveToken(''); throw new Error('本人接続が無効です。再接続してください'); }
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const body = await response.json() as ControlSnapshot;
       if (!body || !Array.isArray(body.quotas)) throw new Error('invalid state');
       setData(body); setError('');
       if (body.authenticated !== serverConnected) { serverConnected = Boolean(body.authenticated); connListeners.forEach((fn) => fn(serverConnected)); }
-    } catch (e) { setError(e instanceof Error ? e.message : '取得できません'); }
+    } catch (e) { setData(null); if (serverConnected) { serverConnected=false; connListeners.forEach(fn=>fn(false)); } setError(e instanceof Error ? e.message : '取得できません'); }
   }, []);
   useEffect(() => {
     void load();

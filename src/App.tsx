@@ -1,5 +1,6 @@
 import CrmPage from './CrmPage';
 import PrivateAiOperations from './PrivateAiOperations';
+import OperationsPulse from './OperationsPulse';
 import AiWorkProgress from './AiWorkProgress';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fallbackSnapshot } from './sample';
@@ -240,17 +241,17 @@ export default function App() {
           </div>}
           </div>
         </header>
+        {(activePage==='hub'||activePage==='background')&&<OperationsPulse data={control.data??null} error={control.error} compact={activePage==='hub'} onRefresh={()=>void control.reload()} />}
         {activePage === 'hub' && <nav className="tcc-home-nav" aria-label="タスクコントロールセンターの3つの入口">
           <div aria-current="page"><strong>自分が今やること</strong><span>本人担当の重要・緊急を先に表示</span></div>
           <a href="#discuss"><strong>AI同士のやり取り</strong><span>タスク別の結論・依頼文・返答</span></a>
           <a href="#crm"><strong>取引・関係者 CRM</strong><span>返信・マッチ候補・フォロー期限</span></a>
           <a href="#background"><strong>裏方の稼働と使用量</strong><span>AI別の担当・停止・失敗・トークン比率</span></a>
         </nav>}
-        {(activePage === 'hub' || activePage === 'background') && <PrivateAiOperations onConnect={openOwnerLogin} />}
-        {activePage === 'hub' && <BotStatusPanel agents={botAgents.length ? botAgents : control.data?.agents ?? []} ollama={botOllama} snapshot={botSnapshot} />}
-        {activePage === 'hub' ? <TaskHub onConnect={openOwnerLogin} /> : activePage === 'discuss' ? <AiDiscussion onConnect={openOwnerLogin} /> : activePage === 'crm' ? <CrmPage /> : activePage === 'progress' ? <><details className="ops-expanded" open={new URLSearchParams(window.location.hash.split('?')[1]).get('view') === 'ai-handoff'}>
+        {activePage === 'background' && <PrivateAiOperations onConnect={openOwnerLogin} />}
+        {activePage === 'hub' ? <><TaskHub onConnect={openOwnerLogin} /><PrivateAiOperations onConnect={openOwnerLogin}/><BotStatusPanel agents={botAgents.length ? botAgents : control.data?.agents ?? []} ollama={botOllama} snapshot={botSnapshot} /></> : activePage === 'discuss' ? <AiDiscussion onConnect={openOwnerLogin} /> : activePage === 'crm' ? <CrmPage /> : activePage === 'progress' ? <><details className="ops-expanded" open={new URLSearchParams(window.location.hash.split('?')[1]).get('view') === 'ai-handoff'}>
           <summary>AIの担当・引き継ぎ</summary><AiWorkProgress ownerToken={ownerToken} />
-        </details><ProgressPanel onConnect={openOwnerLogin} /></> : activePage === 'earn' ? <EarnPage onConnect={openOwnerLogin} /> : activePage === 'cases' ? <CaseBoard onConnect={openOwnerLogin} /> : activePage === 'overview' ? <OverviewPage onConnect={openOwnerLogin} /> : activePage === 'background' ? <BackgroundAutomationPage data={control.data ?? null} connected={connected} onConnect={openOwnerLogin} onRefresh={() => void control.reload()} /> : activePage === 'automation' ? <>
+        </details><ProgressPanel onConnect={openOwnerLogin} /></> : activePage === 'earn' ? <EarnPage onConnect={openOwnerLogin} /> : activePage === 'cases' ? <CaseBoard onConnect={openOwnerLogin} /> : activePage === 'overview' ? <OverviewPage onConnect={openOwnerLogin} /> : activePage === 'background' ? <details className="ops-expanded"><summary>旧担当別台帳・停止集約・使用量（詳細を開く）</summary><BackgroundAutomationPage data={control.data ?? null} connected={Boolean(control.data?.authenticated)} onConnect={openOwnerLogin} onRefresh={() => void control.reload()} /></details> : activePage === 'automation' ? <>
         <section className="tcc-comms-peek" aria-label="裏方の実行ログとAIの会話">
           <div className="tcc-comms-heading"><h2>AI稼働ログ</h2><a className="th-btn" href="#discuss">テーマ別の会話を開く →</a></div>
           {aiBoard.length > 0 ? <ul>{aiBoard.map((event,i) => <li key={event.at + ':' + i}>

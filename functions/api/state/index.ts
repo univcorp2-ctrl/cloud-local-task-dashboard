@@ -11,12 +11,14 @@ interface Env extends AuthEnv { TCC_STATE?: KVNamespace }
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   if (!env.TCC_STATE) return jsonResponse({ ok: false, error: 'state_store_not_bound' }, 503);
   let full = false;
-  if (bearerOf(request) || request.headers.get('Cf-Access-Jwt-Assertion')) {
-    // bearerOf also reads the HttpOnly owner cookie set by /api/connect
-    const auth = await authorize(request, env);
-    if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+  // Password sign-in has a separate HttpOnly session cookie; authorize() validates it.
+  // Anonymous requests remain public. Explicit invalid credentials continue to fail closed.
+  const auth = await authorize(request, env);
+  if (auth.ok) {
     full = true;
     if (auth.actor === 'owner') await recordOwnerSeen(env.TCC_STATE, request, auth.via);
+  } else if (bearerOf(request) || request.headers.get('Cf-Access-Jwt-Assertion') || request.headers.get('Authorization') || request.headers.get('X-TCC-Token')) {
+    return jsonResponse({ ok: false, error: auth.error }, auth.status);
   }
   const state = await loadState(env.TCC_STATE);
   let owner: OwnerSeen | null = null;

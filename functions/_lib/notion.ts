@@ -31,7 +31,7 @@ export interface PrivateTask {
   deadline?: string | null; plannedDue?: string | null; priorityClass?: string; blocker?: string; urgency?: string; important?: boolean; archived?: boolean;
   memo?: string; hiroNote?: string; hiroNoteAt?: string | null; parentIds?: string[];
 }
-export interface TaskListResult { generatedAt: string; source: 'Notion'; truncated: boolean; showCompleted: boolean; tasks: PrivateTask[] }
+export interface TaskListResult { generatedAt: string; source: 'Notion'; truncated: boolean; showCompleted: boolean; tasks: PrivateTask[]; lastSuccessfulSync: string | null; sourceLatestEditedAt: string | null; rowCount: number }
 export class NotionError extends Error { constructor(public code: string, public status: number) { super(code); } }
 
 const titleOf = (page: NotionPage, name: string) =>
@@ -114,7 +114,8 @@ export async function listTasks(env: NotionEnv, showCompleted: boolean): Promise
       });
       if (!response.ok) throw new NotionError('notion_query_failed', 502);
       const data = await response.json() as { results?: NotionPage[]; has_more?: boolean; next_cursor?: string | null };
-      pages.push(...(data.results ?? []));
+      if (!Array.isArray(data.results)) throw new NotionError('notion_invalid_response', 502);
+      pages.push(...data.results);
       if (!data.has_more) { cursor = null; break; }
       if (!data.next_cursor) throw new NotionError('notion_cursor_missing', 502);
       cursor = data.next_cursor;
@@ -125,7 +126,10 @@ export async function listTasks(env: NotionEnv, showCompleted: boolean): Promise
     throw new NotionError('notion_unreachable', 502);
   }
   const tasks = pages.map(toTask).filter((task) => showCompleted || !task.completed);
-  return { generatedAt: new Date().toISOString(), source: 'Notion', truncated, showCompleted, tasks };
+  const generatedAt = new Date().toISOString();
+  const edited = tasks.map(t=>t.lastEditedAt).filter((v):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v)));
+  const sourceLatestEditedAt = edited.sort((a,b)=>Date.parse(b)-Date.parse(a))[0] ?? null;
+  return { generatedAt, source: 'Notion', truncated, showCompleted, tasks, lastSuccessfulSync:truncated?null:generatedAt, sourceLatestEditedAt, rowCount:tasks.length };
 }
 
 export async function completeTask(env: NotionEnv, pageId: string, via: string): Promise<{ ok: true; taskId: string; auditLogged: boolean; completedAt: string }> {

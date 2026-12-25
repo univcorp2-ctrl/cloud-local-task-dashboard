@@ -30,6 +30,12 @@
 
 形式は `{checkedAt, coverage:[{view,state,detail,total?}],rows:[{id,view,title,party?,status,summary,evidenceUrl,observedAt,dueAt?}]}`。view は `buy_replies`、`matches_unsent`、`followups_due`。coverage は全3種類を重複なく列挙し、`verified`、`partial`、`unavailable` のいずれか。範囲・ソースや照合の限界は detail に簡潔に記す。独立に確認した対象総数だけを任意の total に入れる。読み込み済みの行数と総数を別表示し、25件ずつページ送り。300件を超える入力は切り捨てず拒否する。日付はタイムゾーン付きISO8601。followups_due は原本で確認した期限が確認基準以下であるものだけ。未取得は0件扱いしない。原本メール全文や資格情報は保存せず、許可されたHTTPS原本リンクと最小限の業務概要だけを含める。実データをGit、Vite資産、公開JSONに保存しない。
 
+## 本人ログインと実データ鮮度（2026-12-25）
+
+メール・パスワードで発行されたHttpOnlyセッションも `/api/state` で既存の `authorize()` により検証する。認証なしは公開集計のみ、明示的な無効キーは拒否。認証が失われたら画面の private データを消去する。ホームと裏方最上部に、実行元の観測時刻を伴う状態・AIの現在担当・直近成功イベント・連絡ログを表示する。45分を過ぎた実行元は未確認、enabledのみを実行中にしない。本人停止・修復中は時刻付き明示証跡が必要。移管台帳を実行数に加算しない。旧担当別カードと使用量は詳細に保持。
+
+ホームのタスクは既存Notion正本を直接再取得し、最終完全取得時刻と取得行の実際の最終更新時刻を分ける。一部取得・未取得を全件・0件とみなさない。物件APIの障害でタスク取得を巻き込まない。次の一手、原本、既存の実装正本URLを見える位置へ。Slack #ai-review の確認済みリンクは既存private KVの `private:ai-review-links:v1` から `GET /api/private-ai-review-links` により本人のみに提供。最新照合時刻を付し、ライブ取得とは別。実URL・本文を公開Gitへ入れない。
+
 ## 全AI運用ダッシュボードの統合入口（本人用）
 
 TCCのホームと `#background` から、既存の本人限定ダッシュボードを開く。既存のログイン・正本・ACLを維持し、画面データを複製しない。 `GET /api/private-ai-operations` は本人認証（owner）のみ。実URLは既存KVの `private:ai-operations-link:v1` に保存し、Gitや公開静的資産・一般公開APIには含めない。未設定と未確認を区別し、匿名・代理AI・書込リクエストは拒否する。リンク先でも既存のChatGPT認証が必要な場合がある。

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { authHeaders, useOwnerToken } from './controlState';
 import './task-hub.css';
 
@@ -7,7 +7,7 @@ export type HubTask = {
   id: string; url: string; title: string; category: string; priority: string; status: string; owner: string; executor: string;
   assignedAi?: string; autonomy?: string; due: string | null; nextAction: string; humanAction: string; executionStatus: string;
   order?: number | null; completed: boolean; deadline?: string | null; plannedDue?: string | null; priorityClass?: string; blocker?: string; urgency?: string; important?: boolean;
-  hiroNote?: string; hiroNoteAt?: string | null; lastEditedAt?: string | null; goal?: string; parentIds?: string[];
+  hiroNote?: string; hiroNoteAt?: string | null; lastEditedAt?: string | null; goal?: string; parentIds?: string[]; evidenceUrl?:string|null; freshness?:string; linkStatus?:string;
 };
 export type HubDeal = {
   id: string; url: string; name: string; stage: string; status: string; rank: string; score: number | null; genre: string; kind: string;
@@ -120,8 +120,10 @@ const STAGE_FLOW = ['深掘り済', '資料請求済', '資料受領', '銀行�
 const STAGE_LABEL: Record<string, string> = { 深掘り済: '詳細調査', 資料請求済: '資料請求', 資料受領: '資料受領', 銀行打診: '銀行打診', 買付準備: '買付準備', 買付済: '買付済' };
 const man = (v: number | null) => v === null ? '—' : v >= 10000 ? `${(v / 10000).toFixed(2)}億円` : `${Math.round(v).toLocaleString('ja-JP')}万円`;
 const md = (iso: string | null | undefined) => { const v = jstDate(iso ?? null); return v ? `${Number(v.slice(5, 7))}/${Number(v.slice(8, 10))}` : ''; };
+const safeEvidence = (value:string|null|undefined):string|null => { try { const u=new URL(value??''); return u.protocol==='https:'&&!u.username&&!u.password&&![...u.searchParams.keys()].some(k=>/token|secret|password|credential|api.?key/i.test(k))?u.href:null; }catch{return null;} };
+const exactJst=(iso:string|null|undefined)=>iso&&Number.isFinite(Date.parse(iso))?new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(iso))+' JST':'未確認';
 const ago = (iso: string | null | undefined, now = new Date()) => {
-  if (!iso) return '';
+  if (!iso || !Number.isFinite(Date.parse(iso))) return '更新日時未確認';
   const d = Math.floor((now.getTime() - Date.parse(iso)) / dayMs);
   return d <= 0 ? '今日更新' : `${d}日前に更新`;
 };
@@ -157,6 +159,10 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
   const [dealError, setDealError] = useState('');
   const [error, setError] = useState('');
   const [fetchedAt, setFetchedAt] = useState('');
+  const [sourceEditedAt,setSourceEditedAt]=useState<string|null>(null);
+  const [refreshing,setRefreshing]=useState(false);
+  const [partial,setPartial]=useState(false);
+  const requestVersion=useRef(0);
   const [filter, setFilter] = useState<Filter>('hiroFocus');
   const [category, setCategory] = useState('all');
   const [stage, setStage] = useState('all');
@@ -168,24 +174,37 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
   const reload = useCallback(async () => {
+    const version=++requestVersion.current;
+    setRefreshing(true);
     try {
-      const [tr, dr] = await Promise.all([
-        fetch('/api/private-tasks?recentDone=7', { headers: authHeaders(), credentials: 'same-origin', cache: 'no-store' }),
-        fetch('/api/private-deals', { headers: authHeaders(), credentials: 'same-origin', cache: 'no-store' }),
+      const [tr,dr]=await Promise.allSettled([
+        fetch('/api/private-tasks?recentDone=7',{headers:authHeaders(),credentials:'same-origin',cache:'no-store'}),
+        fetch('/api/private-deals',{headers:authHeaders(),credentials:'same-origin',cache:'no-store'}),
       ]);
-      if (!tr.ok) throw new Error(tr.status === 401 || tr.status === 403 ? 'connect' : tr.status === 503 ? 'Notion接続の設定が未完了です（HTTP 503）' : `タスクを取得できません（HTTP ${tr.status}）`);
-      const td = await tr.json() as { tasks?: HubTask[]; recentDone?: HubTask[] | null; truncated?: boolean; generatedAt?: string };
-      if (!Array.isArray(td.tasks)) throw new Error('Notionの応答形式が想定と違います');
-      setTasks(td.tasks.filter((t) => !t.completed));
-      setRecentDone(Array.isArray(td.recentDone) ? td.recentDone : []);
-      setRecentFailed(!Array.isArray(td.recentDone));
-      setFetchedAt(td.generatedAt ?? new Date().toISOString());
-      setError(td.truncated ? 'タスクが多すぎて一部だけ取得しました。件数を全件と見なさないでください。' : '');
-      if (dr.ok) { const dd = await dr.json() as { deals?: HubDeal[] }; setDeals(dd.deals ?? []); setDealError(''); }
-      else { setDeals(null); setDealError(dr.status === 404 ? 'TCCのNotion連携に統一物件マスターDBの共有がありません（NotionでDBの「接続」にTCCを追加すると表示されます）' : `物件を取得できません（HTTP ${dr.status}）`); }
-    } catch (e) { setTasks(null); setDeals(null); setError(e instanceof Error ? e.message : '取得できません'); }
-  }, []);
-  useEffect(() => { void reload(); const id = window.setInterval(() => void reload(), 120_000); return () => window.clearInterval(id); }, [reload, token]);
+      if(version!==requestVersion.current)return;
+      if(tr.status==='rejected')throw new Error('Notionタスクの取得に失敗しました。再取得してください。');
+      if(!tr.value.ok)throw new Error([401,403].includes(tr.value.status)?'connect':tr.value.status===503?'Notion接続設定が未完了（HTTP 503）':`タスク取得失敗（HTTP ${tr.value.status}）`);
+      const td=await tr.value.json() as {tasks?:HubTask[];recentDone?:HubTask[]|null;truncated?:boolean;generatedAt?:string;lastSuccessfulSync?:string|null;sourceLatestEditedAt?:string|null};
+      if(version!==requestVersion.current)return;
+      if(!Array.isArray(td.tasks))throw new Error('Notionの応答形式が想定と違います');
+      const active=td.tasks.filter(t=>!t.completed);
+      setTasks(active);setRecentDone(Array.isArray(td.recentDone)?td.recentDone:[]);setRecentFailed(!Array.isArray(td.recentDone));
+      const valid=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v));
+      const time=td.lastSuccessfulSync??td.generatedAt;
+      const latest=active.map(t=>t.lastEditedAt).filter(valid).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]??null;
+      setPartial(Boolean(td.truncated));setFetchedAt(td.truncated?'':valid(time)?time:'');
+      setSourceEditedAt(valid(td.sourceLatestEditedAt)?td.sourceLatestEditedAt:latest);
+      setError(td.truncated?'一部取得のみ。表示件数は全件ではありません。':'');
+      if(dr.status==='fulfilled'&&dr.value.ok){
+        try{const dd=await dr.value.json() as {deals?:HubDeal[]};if(version===requestVersion.current){setDeals(Array.isArray(dd.deals)?dd.deals:null);setDealError(Array.isArray(dd.deals)?'':'物件応答形式を確認できません。');}}
+        catch{if(version===requestVersion.current){setDeals(null);setDealError('物件応答を読み取れません。タスク取得には影響しません。');}}
+      }else{
+        setDeals(null);setDealError(dr.status==='fulfilled'?`物件取得失敗（HTTP ${dr.value.status}）`:'物件取得失敗。タスク取得には影響しません。');
+      }
+    }catch(e){if(version===requestVersion.current){setTasks(null);setDeals(null);setRecentDone([]);setSourceEditedAt(null);setFetchedAt('');setPartial(false);setError(e instanceof Error?e.message:'取得できません');}}
+    finally{if(version===requestVersion.current)setRefreshing(false);}
+  },[]);
+  useEffect(()=>{setTasks(null);setDeals(null);setFetchedAt('');setSourceEditedAt(null);void reload();const id=window.setInterval(()=>void reload(),120_000);return()=>{requestVersion.current++;window.clearInterval(id);};},[reload,token]);
 
   const visible = useMemo(() => (tasks ?? []).filter((t) => matches(t, filter) && (category === 'all' || t.category === category) && (`${t.title} ${t.nextAction} ${t.category} ${t.blocker ?? ''}`).toLowerCase().includes(query.toLowerCase())), [tasks, filter, query, category]);
   const counts = useMemo(() => {
@@ -260,12 +279,13 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
     } catch (err) { setNotice(err instanceof Error ? err.message : '保存失敗'); } finally { setBusy(null); }
   }
 
-  if (error === 'connect' || (!tasks && !error)) {
+  if (!tasks) {
     return <section className="task-hub"><div className="th-connect">
-      <h2>{error === 'connect' ? 'この端末はまだ接続されていません' : '読み込み中…'}</h2>
-      {error === 'connect' && <><p>個人のタスクは公開サイトには出していません。左下の「接続（トークン）」から一度だけ接続すると、Notionのタスクと物件がこの画面に出ます。</p>
+      <h2>{error === 'connect' ? '本人ログインが必要です' : error ? 'タスク未取得' : 'Notion正本を取得中…'}</h2>
+      {error === 'connect' && <><p>本人ログイン後に、Notionの最新タスクと物件を表示します。</p>
         <button type="button" className="th-btn primary" onClick={onConnect}>接続する</button></>}
-      <NotionLinks />
+      {error&&error!=='connect'&&<><p role="alert">{error}</p><button type="button" className="th-btn" onClick={()=>void reload()}>再取得</button></>}
+      <p>未取得を0件・完了とは判定しません。</p>
     </div></section>;
   }
 
@@ -274,7 +294,8 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
     const flags = [
       isBlockedTask(t) && <span key="b" className="th-flag red">⏸ 止まっている</span>,
       !t.nextAction.trim() && <span key="n" className="th-flag amber">次の一手が空</span>,
-      isStale(t.lastEditedAt) && <span key="s" className="th-flag gray">14日以上動きなし</span>,
+      isStale(t.lastEditedAt) && <span key="s" className="th-flag amber">14日以上更新なし</span>,
+      !t.lastEditedAt && <span key="unknown" className="th-flag gray">更新日時未確認</span>,
       notePending(t.hiroNote) && <span key="h" className="th-flag blue">📨 AIの対応待ち</span>,
       t.important && <span key="i" className="th-flag pin">📌</span>,
     ].filter(Boolean);
@@ -283,7 +304,7 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
       <div className="th-main">
         <a className="th-title" href={t.url} target="_blank" rel="noreferrer">{t.title || '無題'}</a>
         <div className="th-task-meta"><span className="th-flag red">{t.priority || '重要度未設定'}</span><span className="th-flag amber">{t.urgency || '緊急度未設定'}</span><DueChip due={t.deadline ?? t.due} />{t.deadline && t.due && t.deadline !== t.due && <span className="th-status">予定 {md(t.due)}</span>}<span className="th-who">{t.category || '分類待ち'}</span></div>
-        <details className="th-task-detail"><summary>次の一手・詳細</summary><div className="th-next"><b>次の一手</b>{t.nextAction.trim() || '— 未設定'}</div>{t.humanAction.trim() && <div className="th-next"><b>本人</b>{t.humanAction}</div>}</details>
+        <div className="th-next th-next-preview"><b>次の一手</b>{t.nextAction.trim() || '未設定（修正が必要）'}</div>{t.humanAction.trim()&&<details className="th-task-detail"><summary>本人の作業</summary><div className="th-next">{t.humanAction}</div></details>}<div className="th-links"><a href={t.url} target="_blank" rel="noopener noreferrer">Notion原本 ↗</a>{safeEvidence(t.evidenceUrl)&&<a href={safeEvidence(t.evidenceUrl)!} target="_blank" rel="noopener noreferrer">実装・成果物の原証 ↗</a>}</div>
         {t.blocker?.trim() && <div className="th-blocker">これが終わると動く：{t.blocker}</div>}
         {notePending(t.hiroNote) && <div className="th-note">📨 {t.hiroNote!.split('\n')[0]}</div>}
         {flags.length > 0 && <div className="th-flags">{flags}</div>}
@@ -291,7 +312,7 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
       <div className="th-side">
         <span className="th-who">{who(t)}</span>
         <span className="th-status">{t.status.replace(/^[^\p{L}\p{N}]+/u, '') || '未設定'}</span>
-        <small className="th-ago">{ago(t.lastEditedAt)}</small>
+        <small className="th-ago">{ago(t.lastEditedAt)}<br/>{exactJst(t.lastEditedAt)}</small>
         <button type="button" className="th-edit" onClick={() => setEditing(editing === t.id ? null : t.id)}>✏️ 進捗・指示</button>
         <a className="th-edit" href={'#discuss?task=' + encodeURIComponent(t.id)}>AI議論</a>
       </div>
@@ -340,14 +361,14 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
   return <section className="task-hub">
     <div className="th-top">
       <div>
-        <h2>いま、何が進んでいて、次に何をやるか</h2>
-        <p>Notionの正本（マスタータスクDB・統一物件マスターDB）をそのまま表示。左のチェックで完了、✏️で次の一手・期限・AIへの指示をNotionに書き込めます。</p>
+        <h2>やること・次の一手</h2><p>正本：Notion。取得時刻と実際の更新時刻を分けて表示。</p>
       </div>
-      <div className="th-top-side"><button type="button" className="th-btn" onClick={() => void reload()}>↻ 更新</button><small>{fetchedAt ? `取得 ${new Date(fetchedAt).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}・2分ごと自動` : ''}</small></div>
+      <div className="th-top-side"><button type="button" className="th-btn" disabled={refreshing} onClick={() => void reload()}>{refreshing?'取得中…':'↻ 正本から再取得'}</button><small>最終完全取得：{exactJst(fetchedAt)}<br/>取得行の最終更新：{exactJst(sourceEditedAt)}<br/>{partial?'一部取得のみ':'2分ごと確認'}</small></div>
     </div>
     {error && <p role="alert" className="th-alert">{error}</p>}
     {notice && <p role="status" className="th-notice">{notice}</p>}
 
+    <p className="th-hint" role="status">未完了 {counts.total}件{partial?'（取得分のみ）':''} ／ 表示 {visible.length}件。絞り込みで隠れた行も「全件」で確認できます。</p>
     <div className="th-focusbar"><button type="button" aria-pressed={filter === 'hiroFocus'} className={'th-btn ' + (filter === 'hiroFocus' ? 'primary' : '')} onClick={() => setFilter('hiroFocus')}>自分の重要・緊急</button><button type="button" className={'th-btn ' + (filter === 'focus' ? 'primary' : '')} onClick={() => setFilter('focus')}>全担当の重要・緊急</button><button type="button" className={'th-btn ' + (filter === 'all' ? 'primary' : '')} onClick={() => setFilter('all')}>全件</button><button type="button" className={'th-btn ' + (filter === 'hiro' ? 'primary' : '')} onClick={() => setFilter('hiro')}>本人</button><select aria-label="カテゴリ" value={category} onChange={(e) => setCategory(e.target.value)}><option value="all">全カテゴリ</option>{[...new Set((tasks ?? []).map(t => t.category).filter(Boolean))].sort().map(c => <option key={c}>{c}</option>)}</select></div>
     <div className="th-chips" aria-label="忘れ物チェック">
       {chip('overdue', '期限切れ', counts.overdue, 'red')}
