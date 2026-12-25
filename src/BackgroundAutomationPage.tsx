@@ -104,14 +104,14 @@ export default function BackgroundAutomationPage({
     [summary.rows, showStandby, filter, ownerFilter],
   );
 
-  if (!connected) {
+  if (!connected || !data?.authenticated) {
     return (
       <section className="bg-page" aria-label="裏方の自動化 稼働一覧">
         <div className="bg-auth-box">
           <h2>裏方の自動化 稼働一覧</h2>
           <p>
             担当AI別（Dots／Claude／Muse／Antigravity／Codex／廃止）の定期タスク名と実行履歴は認証後に表示されます
-            （現在 {data?.jobCounts?.total ?? '—'} 件を監視・失敗 {data?.jobCounts?.failed ?? '—'} 件）。
+            。
           </p>
           <button type="button" className="bg-primary-btn" onClick={onConnect}>メール・パスワードでログイン</button>
         </div>
