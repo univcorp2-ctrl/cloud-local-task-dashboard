@@ -92,3 +92,18 @@ it('separates personal urgent work from equally urgent AI and external work', ()
   expect(matches({...urgent, executor:'外部待ち'},'hiroFocus',now)).toBe(false);
   expect(matches({...urgent, completed:true},'hiroFocus',now)).toBe(false);
 });
+
+it('shows source freshness and real repair evidence even if deals fail',async()=>{
+ const task={...base,id:'freshness-fixture',assignedAi:'👤 Hiro',nextAction:'原本を検証して次工程へ',lastEditedAt:'2026-11-01T00:00:00Z',evidenceUrl:'https://github.com/example/test/pull/1'};
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+  if(url.startsWith('/api/private-deals'))throw Error('separate source failure');
+  return Response.json({tasks:[task],recentDone:[],lastSuccessfulSync:'2026-12-25T07:00:00Z',sourceLatestEditedAt:task.lastEditedAt});
+ }));
+ render(<TaskHub onConnect={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'全件'}));
+ expect(screen.getByText(/最終完全取得/)).toHaveTextContent('12/25');
+ expect(screen.getByText(/取得行の最終更新/)).toHaveTextContent('11/1');
+ expect(screen.getByText('原本を検証して次工程へ')).toBeInTheDocument();
+ expect(screen.getByRole('link',{name:/実装・成果物の原証/})).toHaveAttribute('href',task.evidenceUrl);
+ expect(screen.getByText('14日以上更新なし')).toBeInTheDocument();
+});
