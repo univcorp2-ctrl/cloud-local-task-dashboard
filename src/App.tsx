@@ -241,13 +241,13 @@ export default function App() {
           </div>}
           </div>
         </header>
+        {(activePage==='hub'||activePage==='background')&&<OperationsPulse data={control.data??null} error={control.error} compact={activePage==='hub'} onRefresh={()=>void control.reload()} />}
         {activePage === 'hub' && <nav className="tcc-home-nav" aria-label="タスクコントロールセンターの3つの入口">
           <div aria-current="page"><strong>自分が今やること</strong><span>本人担当の重要・緊急を先に表示</span></div>
           <a href="#discuss"><strong>AI同士のやり取り</strong><span>タスク別の結論・依頼文・返答</span></a>
           <a href="#crm"><strong>取引・関係者 CRM</strong><span>返信・マッチ候補・フォロー期限</span></a>
           <a href="#background"><strong>裏方の稼働と使用量</strong><span>AI別の担当・停止・失敗・トークン比率</span></a>
         </nav>}
-        {(activePage==='hub'||activePage==='background')&&<OperationsPulse data={control.data??null} error={control.error} compact={activePage==='hub'} onRefresh={()=>void control.reload()} />}
         {activePage === 'background' && <PrivateAiOperations onConnect={openOwnerLogin} />}
         {activePage === 'hub' ? <><TaskHub onConnect={openOwnerLogin} /><PrivateAiOperations onConnect={openOwnerLogin}/><BotStatusPanel agents={botAgents.length ? botAgents : control.data?.agents ?? []} ollama={botOllama} snapshot={botSnapshot} /></> : activePage === 'discuss' ? <AiDiscussion onConnect={openOwnerLogin} /> : activePage === 'crm' ? <CrmPage /> : activePage === 'progress' ? <><details className="ops-expanded" open={new URLSearchParams(window.location.hash.split('?')[1]).get('view') === 'ai-handoff'}>
           <summary>AIの担当・引き継ぎ</summary><AiWorkProgress ownerToken={ownerToken} />
