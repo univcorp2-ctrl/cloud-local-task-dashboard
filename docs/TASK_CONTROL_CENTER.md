@@ -30,6 +30,10 @@
 
 形式は `{checkedAt, coverage:[{view,state,detail,total?}],rows:[{id,view,title,party?,status,summary,evidenceUrl,observedAt,dueAt?}]}`。view は `buy_replies`、`matches_unsent`、`followups_due`。coverage は全3種類を重複なく列挙し、`verified`、`partial`、`unavailable` のいずれか。範囲・ソースや照合の限界は detail に簡潔に記す。独立に確認した対象総数だけを任意の total に入れる。読み込み済みの行数と総数を別表示し、25件ずつページ送り。300件を超える入力は切り捨てず拒否する。日付はタイムゾーン付きISO8601。followups_due は原本で確認した期限が確認基準以下であるものだけ。未取得は0件扱いしない。原本メール全文や資格情報は保存せず、許可されたHTTPS原本リンクと最小限の業務概要だけを含める。実データをGit、Vite資産、公開JSONに保存しない。
 
+## 全AI運用ダッシュボードの統合入口（本人用）
+
+TCCのホームと `#background` から、既存の本人限定ダッシュボードを開く。既存のログイン・正本・ACLを維持し、画面データを複製しない。 `GET /api/private-ai-operations` は本人認証（owner）のみ。実URLは既存KVの `private:ai-operations-link:v1` に保存し、Gitや公開静的資産・一般公開APIには含めない。未設定と未確認を区別し、匿名・代理AI・書込リクエストは拒否する。リンク先でも既存のChatGPT認証が必要な場合がある。
+
 ## 自動化の集約・停止状況（本人用）
 
 `#background` の「自動化の集約・停止状況」は既存本人認証が必要。読み取り専用 `GET /api/automation-consolidation` は `TCC_STATE` の `private:automation-consolidation:v1` だけを参照する。公開版・アセット・Gitには記録を入れない。
