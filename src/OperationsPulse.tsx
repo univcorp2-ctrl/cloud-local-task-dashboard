@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import type {ControlSnapshot} from './controlState';
 import {fresh,formatStamp,makePulse,PULSE_LABEL,PULSE_STATES,safeLink,type PulseState} from './operationPulse';
+import PrivateReviewLinks from './PrivateReviewLinks';
 import './operation-pulse.css';
 type Filter=PulseState|'attention'|'all';
 const attention=new Set<PulseState>(['problem','repair','unknown']);
@@ -40,6 +41,6 @@ export default function OperationsPulse({data,error,onRefresh,compact=false}:{da
    <p>直近の成功イベント（業務成果の確定とは別）</p>{recent.slice(0,3).map((e,i)=><p key={e.at+i}>{formatStamp(e.at)} {e.actor}：{e.message} {safeLink(e.link)&&<a href={safeLink(e.link)!} target="_blank" rel="noopener noreferrer">原証 ↗</a>}</p>)}
    {!recent.length&&<p>成功イベント未取得。</p>}
   </details>
-  <details className="op-disclosure" open={!compact}><summary>AI同士のやり取り・最新時刻</summary><p><a href="#discuss">テーマ別のAI会話を開く →</a> ／ 最終連絡 {formatStamp(eventList[0]?.at)}</p>{eventList.slice(0,3).map((e,i)=><p key={e.at+i}>{formatStamp(e.at)} {e.actor}：{e.message} {safeLink(e.link)&&<a href={safeLink(e.link)!} target="_blank" rel="noopener noreferrer">元スレッド ↗</a>}</p>)}{!eventList.length&&<p>連絡ログ未取得。</p>}</details>
+  <details className="op-disclosure" open={!compact}><summary>AI同士のやり取り・最新時刻</summary><p><a href="#discuss">テーマ別のAI会話を開く →</a> ／ 最終連絡 {formatStamp(eventList[0]?.at)}</p>{eventList.slice(0,3).map((e,i)=><p key={e.at+i}>{formatStamp(e.at)} {e.actor}：{e.message} {safeLink(e.link)&&<a href={safeLink(e.link)!} target="_blank" rel="noopener noreferrer">元スレッド ↗</a>}</p>)}{!eventList.length&&<p>連絡ログ未取得。</p>}<PrivateReviewLinks/></details>
  </section>;
 }
