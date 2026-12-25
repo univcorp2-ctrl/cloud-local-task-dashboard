@@ -5,7 +5,7 @@ Reads list_triggers results either from JSON files given on the command line, or
 from the newest Claude Code transcript (~/.claude/projects/**/*.jsonl) of the current session,
 condenses them (no prompts, no connector lists) and POSTs them to /api/state/ingest.
 
-  python3 claude_jobs_sync.py --token-file /tmp/tcc_agent_token [--dry-run] [pages.json ...]
+  python3 claude_jobs_sync.py --token-file /tmp/tcc_agent_token [--dry-run] [--observed-at <actual receipt ISO8601>] [pages.json ...]
 
 Only names, schedules, run status and timestamps leave the session.
 """
@@ -22,6 +22,22 @@ import urllib.request
 
 INGEST = "https://cloud-local-task-dashboard.pages.dev/api/state/ingest"
 JST = dt.timezone(dt.timedelta(hours=9))
+MAX_OBSERVATION_AGE = dt.timedelta(minutes=45)
+MAX_FUTURE_SKEW = dt.timedelta(minutes=5)
+
+def observation_time(value, now=None):
+    """Reject missing, naive, future, or old observation timestamps; never use upload time."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError('missing original list_triggers observation timestamp')
+    observed = dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if observed.tzinfo is None:
+        raise ValueError('observation must include timezone')
+    observed = observed.astimezone(dt.timezone.utc)
+    now = now or dt.datetime.now(dt.timezone.utc)
+    if observed > now + MAX_FUTURE_SKEW or now - observed > MAX_OBSERVATION_AGE:
+        raise ValueError('list_triggers observation is outside the freshness window; collect a new result')
+    return observed
+
 
 
 # ------------------------------------------------------------------ cron helpers (5-field, CRON_TZ prefix)
@@ -159,11 +175,11 @@ def to_job(t: dict) -> dict:
     }
 
 
-def triggers_from_transcript() -> list[dict]:
+def triggers_from_transcript() -> tuple[list[dict], dt.datetime | None]:
     files = sorted(glob.glob(os.path.expanduser("~/.claude/projects/**/*.jsonl"), recursive=True), key=os.path.getmtime)
     if not files:
-        return []
-    ids, found = set(), {}
+        return [], None
+    ids, found, stamps = set(), {}, {}
     with open(files[-1], encoding="utf-8", errors="replace") as fh:
         for line in fh:
             try:
@@ -186,9 +202,14 @@ def triggers_from_transcript() -> list[dict]:
                             data = json.loads(tx[tx.index("{"):tx.rindex("}") + 1])
                         except (ValueError, TypeError):
                             continue
+                        try:
+                            observed = observation_time(e.get("timestamp"))
+                        except (ValueError, TypeError):
+                            continue  # old or untimed transcript must never be stamped as current
                         for t in data.get("data", []):
                             found[t["id"]] = t  # later results win
-    return list(found.values())
+                            stamps[t["id"]] = observed
+    return list(found.values()), min(stamps.values()) if stamps else None
 
 
 def main() -> int:
@@ -196,14 +217,31 @@ def main() -> int:
     ap.add_argument("files", nargs="*")
     ap.add_argument("--token-file")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--observed-at", help="Original list_triggers receipt ISO8601 time for explicit JSON files only")
     a = ap.parse_args()
     triggers: list[dict] = []
-    if a.files:
-        for f in a.files:
-            d = json.load(open(f, encoding="utf-8"))
-            triggers.extend(d.get("data", d) if isinstance(d, dict) else d)
-    else:
-        triggers = triggers_from_transcript()
+    stamps: list[dt.datetime] = []
+    try:
+        if a.files:
+            for f in a.files:
+                with open(f, encoding="utf-8") as fh:
+                    d = json.load(fh)
+                # If a receipt includes its own timestamp, it cannot be overridden.
+                stamp = d.get("observedAt") if isinstance(d, dict) else None
+                stamps.append(observation_time(stamp or a.observed_at))
+                triggers.extend(d.get("data", d) if isinstance(d, dict) else d)
+        else:
+            if a.observed_at:
+                raise ValueError('--observed-at is only for explicit files, not transcript replay')
+            triggers, stamp = triggers_from_transcript()
+            if stamp is not None:
+                stamps.append(stamp)
+        if not stamps:
+            raise ValueError('no fresh time-stamped list_triggers receipt')
+        observed_at = min(stamps).isoformat()
+    except (ValueError, TypeError, OSError):
+        print("No verified fresh list_triggers receipt; existing TCC source is not changed.", file=sys.stderr)
+        return 2
     if not triggers:
         print("no list_triggers results found", file=sys.stderr)
         return 2
@@ -212,7 +250,7 @@ def main() -> int:
     cut = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=2)).isoformat()
     jobs = [j for j in jobs if j["enabled"] or j["status"] == "running" or (j["lastRunAt"] or "") >= cut or j["status"] == "paused"]
     payload = {"actor": "claude-jobs-sync", "jobs": [{"source": "claude-cloud", "label": "Claude定期タスク",
-               "observedAt": dt.datetime.now(dt.timezone.utc).isoformat(), "items": jobs[:200]}]}
+               "observedAt": observed_at, "items": jobs[:200]}]}
     if a.dry_run:
         print(json.dumps(payload, ensure_ascii=False, indent=1))
         return 0
