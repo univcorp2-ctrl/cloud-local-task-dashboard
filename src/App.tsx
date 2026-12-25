@@ -1,4 +1,5 @@
 import CrmPage from './CrmPage';
+import PrivateAiOperations from './PrivateAiOperations';
 import AiWorkProgress from './AiWorkProgress';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fallbackSnapshot } from './sample';
@@ -245,6 +246,7 @@ export default function App() {
           <a href="#crm"><strong>取引・関係者 CRM</strong><span>返信・マッチ候補・フォロー期限</span></a>
           <a href="#background"><strong>裏方の稼働と使用量</strong><span>AI別の担当・停止・失敗・トークン比率</span></a>
         </nav>}
+        {(activePage === 'hub' || activePage === 'background') && <PrivateAiOperations onConnect={openOwnerLogin} />}
         {activePage === 'hub' && <BotStatusPanel agents={botAgents.length ? botAgents : control.data?.agents ?? []} ollama={botOllama} snapshot={botSnapshot} />}
         {activePage === 'hub' ? <TaskHub onConnect={openOwnerLogin} /> : activePage === 'discuss' ? <AiDiscussion onConnect={openOwnerLogin} /> : activePage === 'crm' ? <CrmPage /> : activePage === 'progress' ? <><details className="ops-expanded" open={new URLSearchParams(window.location.hash.split('?')[1]).get('view') === 'ai-handoff'}>
           <summary>AIの担当・引き継ぎ</summary><AiWorkProgress ownerToken={ownerToken} />
