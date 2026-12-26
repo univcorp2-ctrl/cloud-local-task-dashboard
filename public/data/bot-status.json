@@ -1,45 +1,55 @@
 {
-  "checkedAt": "2026-12-21T11:04:44.671Z",
+  "checkedAt": "2026-12-21T11:16:21.337Z",
   "bots": [
     {
       "id": "dot",
       "authStatus": "unknown",
       "authCheckedAt": null,
       "lastSlackPostAt": "2026-12-21T10:44:06.652769Z",
-      "evidence": "Target thread reply verified; latest #ai-review activity verified; dedicated Slack auth.test credential is unavailable.",
-      "lastThreadReplyAt": "2026-12-21T10:31:52.077779Z"
+      "evidence": "Target-thread message exists; source generation is not independently verified. Slack auth remains unknown.",
+      "lastThreadReplyAt": "2026-12-21T10:31:52.077779Z",
+      "threadReplyOrigin": "unverified",
+      "lastAutonomousThreadReplyAt": null
     },
     {
       "id": "ollama",
       "authStatus": "ok",
       "authCheckedAt": "2026-12-21T11:04:44.671Z",
       "lastSlackPostAt": "2026-12-21T11:02:06.334399Z",
-      "evidence": "Worker auth.test identity matched; BOT-ID correction reply in the target thread and Slack readback verified; runtime heartbeat not independently verified.",
-      "lastThreadReplyAt": "2026-12-21T11:02:06.334399Z"
+      "evidence": "Two model responses are supported by local bot DB (replies=2, bot_turns=1) and Slack readback; later ID correction at 11:02 was a static relay, not model-generated.",
+      "lastThreadReplyAt": "2026-12-21T11:02:06.334399Z",
+      "threadReplyOrigin": "model_generated_then_scripted_correction",
+      "lastAutonomousThreadReplyAt": "2026-12-21T10:44:05.212529Z"
     },
     {
       "id": "claude-duet",
       "authStatus": "ok",
       "authCheckedAt": "2026-12-21T11:04:44.671Z",
       "lastSlackPostAt": "2026-12-21T11:01:39.378809Z",
-      "evidence": "Worker auth.test identity matched; own-Bot reply in the target thread and Slack readback verified; runtime heartbeat not reported.",
-      "lastThreadReplyAt": "2026-12-21T11:01:39.378809Z"
+      "evidence": "Slack auth.test identity matched; target-thread message at 11:01:39 came from static post-thread-mcp-r59.ps1 payload; autonomous Claude generation is not verified.",
+      "lastThreadReplyAt": "2026-12-21T11:01:39.378809Z",
+      "threadReplyOrigin": "scripted_relay_not_autonomous",
+      "lastAutonomousThreadReplyAt": null
     },
     {
       "id": "grok",
       "authStatus": "ok",
       "authCheckedAt": "2026-12-21T11:04:44.671Z",
       "lastSlackPostAt": "2026-12-21T11:01:57.943359Z",
-      "evidence": "Worker auth.test identity matched; own-Bot reply in the target thread and Slack readback verified; Track B commit and test evidence remain unverified.",
-      "lastThreadReplyAt": "2026-12-21T11:01:57.943359Z"
+      "evidence": "Slack auth.test identity matched; target-thread message at 11:01:57 came from static post-thread-mcp-r59.ps1 payload; autonomous Grok generation is not verified.",
+      "lastThreadReplyAt": "2026-12-21T11:01:57.943359Z",
+      "threadReplyOrigin": "scripted_relay_not_autonomous",
+      "lastAutonomousThreadReplyAt": null
     },
     {
       "id": "muse",
       "authStatus": "ok",
       "authCheckedAt": "2026-12-21T11:04:44.671Z",
       "lastSlackPostAt": "2026-12-21T10:56:40.679949Z",
-      "evidence": "Muse auth.test identity matched; Worker MCP update_message and post_message confirmed; exact Japanese message and mentions read back from the target thread.",
-      "lastThreadReplyAt": "2026-12-21T10:56:40.679949Z"
+      "evidence": "Muse auth.test identity matched; requested Japanese reply was updated and a follow-up posted through Muse-authenticated Worker MCP by this workflow; these are assistant-directed actions, not autonomous Muse generation.",
+      "lastThreadReplyAt": "2026-12-21T10:56:40.679949Z",
+      "threadReplyOrigin": "assistant_directed_bot_authenticated",
+      "lastAutonomousThreadReplyAt": null
     }
   ]
 }
