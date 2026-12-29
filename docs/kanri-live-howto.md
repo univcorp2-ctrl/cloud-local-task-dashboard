@@ -74,6 +74,7 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\kanri-live\scripts\register_
 
 - 動き：日次の処理が出したJSON → `scripts/kanri_cand.py` → `POST /cand`（いつもの鍵）→ D1に暗号で1行 → 画面が `/live` で受け取る。ページの公開し直しは要らない。
 - 試し：`python scripts/kanri_cand.py 入力 --out 結果.json`。どこへも送らない。
+- 元のページが機械の読み取りを断る時は、PCのブラウザーで見た結果を `--seen 照合.json` で渡す（1行：`i`、`u`、`state` は open・closed・unreadable、`price` は万円、`right`、`rebuild`、`at`）。照らせていない行は、画面に「価格は未照合」と出る。
 - 渡す：同じ文に `--send` を付ける。0件、古いデータ、形の違う行が1つでもある時は断られ、画面は前の一覧のまま残る。
 - 入力の形：`run_at` と `tabs`（`overall` `A` `B` `C`）。1行に `id title pref city type price yield_pct station walk_min overall score_A score_B score_C discount build_year status is_confidential evidence_link`。先に行を選んである入力には `filter_note` と、行ごとの `rank`（元の順位）を付ける。無ければ画面に順位は出ない。
 - 載せない行：`is_confidential` が `false` と書かれていない行、`status` が `removed`、https のリンクが無い行、1都3県の外、業者どうしの場（estate-board）で受け取った行、元のページで掲載が終わっていた行、元のページの価格と1割より違う行（点数の元が違うため）。

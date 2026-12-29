@@ -2,6 +2,7 @@
 """毎日の物件分析（Investment Lab）の上位を選び、元の掲載ページと照らして、管理会計ページの「買う物件」へ渡す。AIは使わない。
 
   python kanri_cand.py 入力 --out 結果.json          選んで照らすだけ。どこへも送らない（試し）
+  python kanri_cand.py 入力 --out 結果.json --seen 照合.json   ブラウザーで見た照合の結果を先に使う
   python kanri_cand.py 入力 --out 結果.json --send   そのあと、画面へ渡す（鍵は kanri.py と同じ所から読む）
 
 外した数は、1都3県の中だけを数える。入力は、本人専用のダッシュボードHTML（中に暗号でない圧縮データが入っている物）か、同じ形のJSON（run_at と tabs の overall A B C）。
@@ -149,11 +150,31 @@ def fetch(url: str):
         return e.code, e.read(300_000).decode("utf-8", "replace")
 
 
+def seen_of(path) -> dict:
+    """ブラウザーで見た照合の結果。リンクごとに、look と同じ形にする。読めなかった行は未確認のまま。見てから2日を過ぎた物は使わない"""
+    out, now = {}, datetime.datetime.now(JST)
+    for r in json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig")):
+        try:
+            at = datetime.datetime.fromisoformat(r["at"])
+            old = not datetime.timedelta(0) <= now - (at if at.tzinfo else at.replace(tzinfo=JST)) <= datetime.timedelta(days=2)
+        except (KeyError, TypeError, ValueError):
+            old = True
+        st, p = r.get("state"), r.get("price")
+        if old and st != "closed":  # 終わった掲載は、日がたっても終わったまま
+            continue
+        if st == "closed":
+            out[r["u"]] = ("gone", None, [], "", None)
+        elif st == "open" and type(p) in (int, float) and p > 0:
+            w = (["土地は借地"] if r.get("right") == "借地" else []) + (["再建築不可の字がある"] if r.get("rebuild") == "不可" else [])
+            out[r["u"]] = ("ok", float(p), w, "", None)
+    return out
+
+
 def num(v, d=2):
     return round(float(v), d) if isinstance(v, (int, float)) else None
 
 
-def build(d: dict, get=None, wait=1.0, now=None) -> dict:
+def build(d: dict, get=None, wait=1.0, now=None, seen=None) -> dict:
     H, B, n = rows(d)
     out, n["price"], n["seen"], n["cheap"] = [], 0, 0, 0
     for g, L, top in (("h", H, HOUSES), ("b", B, BLOCKS)):
@@ -161,8 +182,10 @@ def build(d: dict, get=None, wait=1.0, now=None) -> dict:
         for r in L:
             if k >= top:
                 break
-            st, p, w, ac, yy = look(r["evidence_link"], get)
-            time.sleep(wait)
+            s = (seen or {}).get(r["evidence_link"])
+            st, p, w, ac, yy = s or look(r["evidence_link"], get)
+            if not s:
+                time.sleep(wait)
             if st == "gone":
                 n["gone"] += 1
                 continue
@@ -197,9 +220,10 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("src")
     a.add_argument("--out", required=True)
+    a.add_argument("--seen")
     a.add_argument("--send", action="store_true")
     a = a.parse_args()
-    v = build(load(a.src))
+    v = build(load(a.src), seen=seen_of(a.seen) if a.seen else None)
     pathlib.Path(a.out).write_text(json.dumps(v, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"データ {v['at'][:16]}、載せる {len(v['rows'])}件、外した {v['off']}")
     if a.send:
