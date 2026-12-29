@@ -27,10 +27,14 @@ class Result(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             old, I.HOME = I.HOME, pathlib.Path(d)
             try:
-                self.assertTrue(I.alone())
-                self.assertFalse(I.alone())
+                f = I.alone()
+                self.assertTrue(f)
                 os.utime(I.HOME / "inbox.lock", (1, 1))
-                self.assertTrue(I.alone())
+                self.assertIsNone(I.alone())
+                f.close()
+                g = I.alone()
+                self.assertTrue(g)
+                g.close()
             finally:
                 I.HOME = old
 

@@ -281,36 +281,33 @@ def work(k: str) -> bool:
     return False  # 受け取りは、次の5分で
 
 
-def alone() -> bool:
-    """同じPCで2つ同時に動かない。止まったまま残った印は、10分で外す"""
+def alone():
+    """同じPCで2つ同時に動かない。OSの鍵なので、途中で落ちれば自動で外れる。取れなければ None"""
     HOME.mkdir(parents=True, exist_ok=True)
-    p = HOME / "inbox.lock"
-    for _ in range(2):
-        try:
-            os.close(os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            return True
-        except FileExistsError:
-            try:
-                if time.time() - p.stat().st_mtime < 600:
-                    return False
-                p.unlink(missing_ok=True)
-            except FileNotFoundError:
-                pass
-    return False
+    f = open(HOME / "inbox.lock", "a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
 
 
 def main() -> int:
     for _ in range(12):  # おすすめと作業の回は、5分おきの回が終わるのを少し待つ
-        if alone():
-            break
+        f = alone()
+        if f:
+            with f:  # 閉じると鍵も外れる
+                return turn()
         time.sleep(5)
-    else:
-        log("ほかの回が動いている")
-        return 0
-    try:
-        return turn()
-    finally:
-        (HOME / "inbox.lock").unlink(missing_ok=True)
+    log("ほかの回が動いている")
+    return 0
 
 
 def turn() -> int:
