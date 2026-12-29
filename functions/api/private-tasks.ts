@@ -21,9 +21,12 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   await recordOwnerSeen(env.TCC_STATE, request, auth.via);
   try {
     const params = new URL(request.url).searchParams;
-    const showCompleted = params.get('showCompleted') === 'true';
+    const yearParam = params.get('year');
+    if (yearParam !== null && !/^20[0-9]{2}$/.test(yearParam)) return jsonResponse({ error: 'invalid_year' }, 400);
+    const scopeYear = yearParam === null ? undefined : Number(yearParam);
+    const showCompleted = scopeYear !== undefined || params.get('showCompleted') === 'true';
     const recentDays = Number(params.get('recentDone') ?? 0);
-    const result = await listTasks(env, showCompleted);
+    const result = await listTasks(env, showCompleted, scopeYear);
     if (recentDays > 0) {
       const recentDone = await listRecentDone(env, recentDays).catch(() => null);
       return jsonResponse({ ...result, recentDone, recentDoneDays: recentDays });
