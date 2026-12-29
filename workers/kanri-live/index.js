@@ -94,15 +94,17 @@ function asks(db, all, meta, now, keys) {
   const ev = async (r, st, note, link, by) => {
     const x = await db.prepare('INSERT INTO kanri_ask_ev (ask,st,note,link,by_,at) SELECT ?1,?2,?3,?4,?5,?6 WHERE COALESCE((SELECT MAX(n) FROM kanri_ask_ev WHERE ask=?1),0)=?7').bind(r.n, st, note, link, by, jstIso(now()), r.e).run();
     if (x.meta.changes !== 1) bad('同じ時に別の人が動かした。もう1度見る', 409);
-    return { ok: true, n: r.n, st, up: jstIso(now()), ...(st === 'got' || st === 'go' ? { run: Number(x.meta.last_row_id) } : {}) };
+    return { ok: true, n: r.n, st, up: jstIso(now()), e: Number(x.meta.last_row_id), ...(st === 'got' || st === 'go' ? { run: Number(x.meta.last_row_id) } : {}) };
   };
   return {
-    async liveAsks() { return (await all(JOIN + " WHERE COALESCE(e.st,'new') NOT IN ('ok','no','x') OR a.n>(SELECT COALESCE(MAX(n),0)-40 FROM kanri_ask) ORDER BY a.n DESC LIMIT 100")).map((r) => row(r)); },
+    async liveAsks() { return (await all(JOIN + " WHERE COALESCE(e.st,'new') NOT IN ('ok','no','x') OR a.n>(SELECT COALESCE(MAX(n),0)-40 FROM kanri_ask) ORDER BY a.n DESC LIMIT 100")).map((r) => ({ ...row(r), e: r.e })); },
     async poll() { const p = (await all("SELECT body FROM kanri_base WHERE id='poll'"))[0]; return p ? jstIso(JSON.parse(p.body).t) : ''; },
     async say(o) { // 画面から。券は handle で確かめてある
       if ('n' in o) {
-        keys(o, ['n', 're', 'x']);
+        keys(o, ['n', 're', 'x', 'e']);
         const r = await one(o.n);
+        // e は、画面で見ていた時の最後の番号。古い画面の「はい」が、あとから来た別の質問の答えにならないように
+        if (o.e !== r.e) bad('もう先へ進んでいる。いまの状態を見てから書く', 409, { st: r.st });
         if (o.x === true) return ['new', 're', 'got', 'wait'].includes(r.st) ? ev(r, 'x', '', null, 'hiro') : bad('もう動いているか、終わっているので、取り消せない', 409);
         return r.st === 'wait' || r.st === 'ok' || r.st === 'no' ? ev(r, 're', said(o.re, 600), null, 'hiro') : bad('返事を書けるのは、一言待ちか、終わった指示だけ', 409);
       }
@@ -112,27 +114,27 @@ function asks(db, all, meta, now, keys) {
       if (!it && !(typeof o.k === 'string' && /^(all|(?:view|num|bank|prop|task|work):[A-Za-z0-9_.@-]{1,60})$/.test(o.k))) bad('どの行への指示か分からない'); // 一覧に無い行（太田さんが端末で足した行など）は、画面が付けた名前で残す
       const l = it ? '' : [...said(o.l || '全体', 200)].slice(0, 60).join('').replace(/\n/g, ' '), t = said(o.t, 600);
       const old = (await all('SELECT n,k,t FROM kanri_ask WHERE rid=?', o.rid))[0];
-      if (old) return old.k === o.k && old.t === t ? { ok: true, n: old.n, st: 'new', same: true } : bad('rid が重なった', 409);
+      if (old) return old.k === o.k && old.t === t ? { ok: true, n: old.n, same: true, ...(({ st, e }) => ({ st, e }))(await one(old.n)) } : bad('rid が重なった', 409);
       if ((await all('SELECT count(*) c FROM kanri_ask WHERE at>?', jstIso(now() - 36e5)))[0].c >= 60) bad('1時間に60件まで。少し待つ', 429);
       // 確かめると足すを1つの文でやる。同じ時に2つ届いても、動いている同じ文は1件だけ
       const x = await db.prepare("INSERT OR IGNORE INTO kanri_ask (k,l,t,at,rid) SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS (SELECT 1 FROM kanri_ask a WHERE a.k=?1 AND a.t=?3 AND COALESCE((SELECT e.st FROM kanri_ask_ev e WHERE e.ask=a.n ORDER BY e.n DESC LIMIT 1),'new') IN ('new','re','got','go'))").bind(o.k, l, t, jstIso(now()), o.rid).run();
-      if (x.meta.changes === 1) return { ok: true, n: Number(x.meta.last_row_id), st: 'new', up: jstIso(now()) };
+      if (x.meta.changes === 1) return { ok: true, n: Number(x.meta.last_row_id), st: 'new', e: 0, up: jstIso(now()) };
       const dup = (await all(JOIN + " WHERE a.rid=? OR (a.k=? AND a.t=? AND COALESCE(e.st,'new') IN ('new','re','got','go')) ORDER BY a.n DESC LIMIT 1", o.rid, o.k, t))[0];
-      return dup ? { ok: true, n: dup.n, st: dup.st, same: true } : bad('もう一度送る', 409);
+      return dup ? { ok: true, n: dup.n, st: dup.st, e: dup.e, same: true } : bad('もう一度送る', 409);
     },
     async open(by) { // AIから。空なら [] だけ。5分おきの受け取り係（kanri-inbox）が見に来た時刻だけを残し、画面に出す
       const t = now(), p = by !== 'kanri-inbox' ? { body: `{"t":${t}}` } : (await all("SELECT body FROM kanri_base WHERE id='poll'"))[0];
       if (!p || t - (Number(JSON.parse(p.body).t) || 0) > 6e4) await db.prepare("INSERT OR REPLACE INTO kanri_base (id,body) VALUES ('poll',?)").bind(JSON.stringify({ t })).run();
       const L = (await all(JOIN + " WHERE COALESCE(e.st,'new') IN ('new','re','got','go') ORDER BY a.n LIMIT 20")), M = L.length ? await meta() : null;
-      return L.map((r) => ({ ...row(r, M), turn: r.turn, ...(r.st === 'got' || r.st === 'go' ? { run: r.e, by: r.by } : {}), ...((r.st === 'go' || r.st === 'got') && t - Date.parse(r.up) > LATE ? { late: true } : {}) }));
+      return L.map((r) => ({ ...row(r, M), turn: r.turn, ...(r.st === 'got' || r.st === 'go' ? { by: r.by, ...(r.by === by ? { run: r.e } : {}) } : {}), ...((r.st === 'go' || r.st === 'got') && t - Date.parse(r.up) > LATE ? { late: true } : {}) }));
     },
     // AIが、担当がAIの行を自分で始める時（毎日の作業）。画面では「自動」と出て、太田さんの指示とは分かれる
     async start(o) {
       keys(o, ['start', 't']);
       const M = await meta(), it = M.items.get(o.start) || bad('その行は無い', 404), t = said(o.t, 300);
-      if ((await all(JOIN + " WHERE a.k=? AND COALESCE(e.st,'new') IN ('new','re','got','go','wait')", it.k))[0]) bad('この行は、もう動いている', 409);
       if ((await all("SELECT count(*) c FROM kanri_ask WHERE src='ai' AND at>=?", jstDay(now())))[0].c >= 10) bad('自動で始めるのは1日10件まで', 429);
-      const x = await db.prepare("INSERT INTO kanri_ask (k,l,t,at,rid,src) VALUES (?,'',?,?,?,'ai')").bind(it.k, t, jstIso(now()), crypto.randomUUID()).run();
+      const x = await db.prepare("INSERT INTO kanri_ask (k,l,t,at,rid,src) SELECT ?1,'',?2,?3,?4,'ai' WHERE NOT EXISTS (SELECT 1 FROM kanri_ask a WHERE a.k=?1 AND COALESCE((SELECT e.st FROM kanri_ask_ev e WHERE e.ask=a.n ORDER BY e.n DESC LIMIT 1),'new') IN ('new','re','got','go','wait')) AND (SELECT count(*) FROM kanri_ask WHERE src='ai' AND at>=?5)<10").bind(it.k, t, jstIso(now()), crypto.randomUUID(), jstDay(now())).run();
+      if (x.meta.changes !== 1) bad('この行は、もう動いている', 409);
       return { ok: true, n: Number(x.meta.last_row_id), st: 'new' };
     },
     async answer(o, by) {
@@ -141,10 +143,9 @@ function asks(db, all, meta, now, keys) {
       if (!['got', 'go', 'ok', 'wait', 'no', 'new'].includes(o.st)) bad('st は got（受け取った） go（始めた） ok（終わった） wait（太田さんの一言待ち） no（できなかった） new（ほかのAIへ返す）');
       const M = await meta(), r = await one(o.n), late = (r.st === 'go' || r.st === 'got') && now() - Date.parse(r.up) > LATE;
       if (!OPEN.includes(r.st)) bad('この指示は、もう動いていない', 409, { st: r.st });
-      // 受け取った時に返した番号（run）を持つAIだけが、続きを書ける。2時間たって引き継がれたら、前のAIの答えは入らない
+      // 受け取った時に返した番号（run）を持つAIだけが、続きを書ける。2時間たっても知らせが無い時、ほかのAIは no で止めるだけで、やり直さない（もう外へ出した後かもしれないので）
       const mine = o.run === r.e;
-      if (r.st === 'go' && (o.st === 'go' ? !late : !mine)) bad(o.st === 'go' ? 'ほかのAIが進めている' : 'run が違う。引き継がれたか、受け取っていない', 409, { st: r.st });
-      if (r.st === 'got' && o.st !== 'got' && !mine && !(late && o.st === 'go')) bad('ほかの係が受け取っている', 409, { st: r.st });
+      if ((r.st === 'go' || r.st === 'got') && !(mine && !(r.st === 'go' && o.st === 'go')) && !(late && o.st === 'no')) bad(o.st === 'go' ? 'ほかのAIが進めている' : 'run が違う。受け取っていないか、もう止められた', 409, { st: r.st });
       if ((r.st === 'new' || r.st === 're') && ['ok', 'wait', 'no'].includes(o.st)) bad('先に go で受け取る', 409, { st: r.st });
       if (o.st === 'got' && r.st !== 'new' && r.st !== 're') bad('もう受け取っている', 409, { st: r.st });
       if (o.st === 'new' && r.st !== 'go' && r.st !== 'got') bad('まだだれも受け取っていない', 409);

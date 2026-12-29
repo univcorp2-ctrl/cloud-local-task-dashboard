@@ -149,15 +149,25 @@ def result(text: str) -> dict:
     note = " ".join(NG.sub("", o["note"]).split())[:200]
     if not note:
         return ng
-    u = o.get("link")
-    return {"st": o["st"], "note": note, **({"link": {"t": (NG.sub("", str(u.get("t") or "")).strip() or "記録")[:30], "u": u["u"]}} if isinstance(u, dict) and str(u.get("u", "")).startswith("https://") else {})}
+    if "link" not in o:
+        return {"st": o["st"], "note": note}
+    u = o["link"]
+    if not isinstance(u, dict) or set(u) - {"t", "u"} or not isinstance(u.get("t", ""), str) or not re.fullmatch(r"https://\S{4,490}", str(u.get("u"))):
+        return unsure(o["st"], note)
+    return {"st": o["st"], "note": note, "link": {"t": (NG.sub("", u.get("t") or "").strip() or "記録")[:30], "u": u["u"]}}
+
+
+def unsure(st: str, note: str) -> dict:
+    """記録のリンクを確かめられない時。終わった印は付けず、AIの文は残す"""
+    return {"st": "no" if st == "ok" else st, "note": ("記録のリンクが確かめられず、終わった印は付けない。" + note)[:200]}
 
 
 def answer(a: dict, o: dict, k: str) -> int:
     n, run = int(a["n"]), {"run": a["run"]} if a.get("run") else {}
     code, r = kanri.call("/ask", {"n": n, **run, **o}, k)
-    if code == 422 and "link" in o:  # リンクの形で断られたら、文だけで返す
-        code, r = kanri.call("/ask", {"n": n, **run, "st": o["st"], "note": o["note"]}, k)
+    if code == 422 and "link" in o:  # リンクで断られたら、終わったことにしない
+        o = unsure(o["st"], o["note"])
+        code, r = kanri.call("/ask", {"n": n, **run, **o}, k)
     if code == 422 and "note" in o:  # 結果の文を出せない時は、終わったことにしない
         code, r = kanri.call("/ask", {"n": n, **run, "st": "no", "note": "AIは動いたが、結果の文に出せない語があって確かめられない。記録はPCにある"}, k)
     if code == 200 and r.get("run"):
@@ -171,6 +181,9 @@ def step(a: dict, k: str) -> bool:
     n, base = int(a["n"]), f"p0_00_kanri-ask-{int(a['n'])}-{int(a['turn'])}_"
     at = where(base)
     if not at:
+        if a.get("late"):  # 2時間、知らせが無い。もう外へ出した後かもしれないので、やり直さずに止める
+            answer({**a, "run": None}, {"st": "no", "note": "2時間たっても知らせが無いので止めた。外へ出した物が無いか確かめてから、もう一度頼む"}, k)
+            return False
         if a["st"] not in ("new", "re", "got"):
             return False  # ほかのAIが進めている
         if a["st"] == "got" and a.get("by") != "kanri-inbox":
