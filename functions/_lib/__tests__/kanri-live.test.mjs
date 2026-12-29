@@ -1,0 +1,90 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { createHash, generateKeyPairSync, privateDecrypt, constants, createDecipheriv } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { handle, KEY_ID, PUBLIC_KEY, PAGE_ORIGIN, TOOLS } from '../../../workers/kanri-live/index.js';
+
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
+const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 3072 });
+const der = publicKey.export({ type: 'spki', format: 'der' }), kid = createHash('sha256').update(der).digest('hex');
+const KEY = 'k'.repeat(40), H = 'https://kanri-live.test';
+const soon = new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10);
+let db, env, asked;
+const d1 = (s) => ({ prepare: (q) => { const st = s.prepare(q); const mk = (a) => { const v = a.map((x) => (typeof x === 'boolean' ? Number(x) : x)); return { bind: (...b) => mk(b), all: async () => ({ results: st.all(...v) }), run: async () => ({ meta: { changes: Number(st.run(...v).changes) } }) }; }; return mk([]); } });
+const ask = async (_u, o) => { asked += 1; const ok = o.headers.Authorization === 'Bearer ' + KEY; return new Response(JSON.stringify(ok ? { jsonrpc: '2.0', id: 1, result: {} } : { jsonrpc: '2.0', id: null, error: { code: -32001 } }), { status: ok ? 200 : 403 }); };
+const call = async (method, path, body, h = {}) => { const r = await handle(new Request(H + path, { method, headers: { Authorization: 'Bearer ' + KEY, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), 'X-TCC-Agent': 'test-ai', ...h }, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) }), env, ask); const t = await r.text(); return { s: r.status, t, j: t ? JSON.parse(t) : null, h: r.headers }; };
+const set = (k, f, v, more = {}) => call('POST', '/item', { k, f, v, why: '試験で書き換える', ...more });
+const mcp = async (name, args) => { const r = await call('POST', '/mcp', { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name, arguments: args } }); return { ...r, e: r.j.result?.isError, o: r.j.result && JSON.parse(r.j.result.content[0].text) }; };
+const open = (p) => { const k = privateDecrypt({ key: privateKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, Buffer.from(p.wrappedKey, 'base64')), c = Buffer.from(p.cipher, 'base64'), d = createDecipheriv('aes-256-gcm', k, Buffer.from(p.iv, 'base64')); d.setAAD(Buffer.from(`kanri-live-v1|${p.keyId}|${p.sha256}`)); d.setAuthTag(c.subarray(-16)); const b = Buffer.concat([d.update(c.subarray(0, -16)), d.final()]); expect(createHash('sha256').update(b).digest('hex')).toBe(p.sha256); return JSON.parse(b); };
+
+beforeEach(() => {
+  const s = new DatabaseSync(':memory:'); s.exec(readFileSync(new URL('../../../workers/kanri-live/schema.sql', import.meta.url), 'utf8'));
+  const i = s.prepare('INSERT INTO kanri_item VALUES (?,?,?)'), b = { state: 'me', next: '見本の書類をそろえる', who: '太田さん', due: '', link: '' };
+  i.run('_meta', '', JSON.stringify({ fold: 0, deny: ['ひみつの語'] })); i.run('bank:mihon', '見本銀行 山田町支店', JSON.stringify(b)); i.run('task:t1', '見本の作業', JSON.stringify(b));
+  for (let n = 0; n < 8; n += 1) i.run('prop:p' + n, '見本物件' + n, JSON.stringify(b));
+  db = s; asked = 0; env = { DB: d1(s), TEST_PUB: der.toString('base64'), TEST_KID: kid };
+});
+
+describe('鍵', () => {
+  it('公開鍵の番号が合う', () => expect(createHash('sha256').update(Buffer.from(PUBLIC_KEY, 'base64')).digest('hex')).toBe(KEY_ID));
+  it.each([[{ Authorization: '' }, 401], [{ Authorization: 'Bearer short' }, 401], [{ Authorization: 'Bearer ' + 'x'.repeat(40) }, 403], [{ Authorization: 'Basic ' + 'k'.repeat(40) }, 401]])('鍵なし、違う鍵では読めず書けない %#', async (h, st) => {
+    const rs = [await call('GET', '/item?q=' + encodeURIComponent('見本'), undefined, h), await call('GET', '/item?history=bank:mihon', undefined, h), await call('POST', '/item', { k: 'bank:mihon', f: 'state', v: 'wt', why: 'だめ' }, h), await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, h), await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'kanri_find', arguments: { q: '見本' } } }, h)];
+    for (const r of rs) { expect(r.s).toBe(st); expect(r.t).not.toMatch(/見本|mihon/); }
+    expect(db.prepare('SELECT count(*) c FROM kanri_change').get().c).toBe(0);
+  });
+  it('鍵を聞く先が落ちていれば閉じる', async () => { const r = await handle(new Request(H + '/item?q=a', { headers: { Authorization: 'Bearer ' + 'z'.repeat(40) } }), env, async () => { throw new Error('x'); }); expect(r.status).toBe(503); });
+  it('鍵を聞く先が200でも、答えの形が違えば閉じる', async () => { const r = await handle(new Request(H + '/item?q=a', { headers: { Authorization: 'Bearer ' + 'y'.repeat(40) } }), env, async () => new Response('<html>')); expect(r.status).toBe(503); });
+  it('ほかのサイトからは書けない', async () => expect((await set('bank:mihon', 'state', 'wt'), await call('POST', '/item', { k: 'bank:mihon', f: 'state', v: 'ok', why: 'x' }, { Origin: 'https://evil.example' })).s).toBe(403));
+});
+
+describe('決まり', () => {
+  const good = [['state', 'wt'], ['next', '1/19の面談までに資料を3点そろえる'], ['who', 'AI'], ['due', soon], ['due', ''], ['link', { t: '記録', u: 'https://example.com/a?b=1#c' }], ['link', '']];
+  it.each(good)('通る %s %j', async (f, v) => { const r = await set('bank:mihon', f, v); expect(r.s).toBe(200); expect(r.j.ok).toBe(true); });
+  const ng = [['state', 'late'], ['state', ['me']], ['who', '山田様'], ['next', ''], ['next', '  '], ['next', 5], ['next', 'あ'.repeat(41)], ['next', '<img src=x onerror=alert(1)>'], ['next', '＜b＞'], ['next', 'a\nb'], ['next', 'a\u202eb'], ['next', '`x`'], ['next', 'https://example.com'], ['next', 'a@example.com'], ['next', '03-1234-5678に電話'], ['next', '09012345678'], ['next', '1,000万円で頼む'], ['next', '１０００万'], ['next', '金利3.5％'], ['next', '二千万円'], ['next', '¥500'], ['next', '2億'], ['next', 'ひみつの語を書く'], ['due', '2020-01-01'], ['due', '2027-02-30'], ['due', '1/19'], ['due', null], ['link', 'https://example.com'], ['link', { t: 'x', u: 'http://example.com' }], ['link', { t: 'x', u: 'javascript:alert(1)' }], ['link', { t: 'x', u: 'https://a:b@example.com/' }], ['link', { t: 'x', u: 'https://example.com/"onclick=' }], ['link', { t: 'x', u: 'https://example.com/ a' }], ['link', { t: '<b>', u: 'https://example.com/' }], ['link', { t: 'x', u: 'https://example.com/', z: 1 }], ['link', { t: 'x', u: 'https://example.com/' + 'a'.repeat(400) }], ['kin', '1'], ['base', 'x'], ['__proto__', 'x']];
+  it.each(ng)('断る %s %j', async (f, v) => { const r = await set('bank:mihon', f, v); expect(r.s).toBe(422); expect(db.prepare('SELECT count(*) c FROM kanri_change').get().c).toBe(0); });
+  it('無い行、余分な項目、理由なし、大きすぎ、JSONでない', async () => {
+    expect((await set('bank:nai', 'state', 'wt')).s).toBe(404); expect((await set('_meta', 'state', 'wt')).s).toBe(404); expect((await set('bank:mihon', 'state', 'wt', { x: 1 })).s).toBe(422);
+    expect((await call('POST', '/item', { k: 'bank:mihon', f: 'state', v: 'wt' })).s).toBe(422); expect((await call('POST', '/item', '"' + 'a'.repeat(5000) + '"')).s).toBe(413); expect((await call('POST', '/item', '{')).s).toBe(400);
+    expect((await call('POST', '/item', { k: 'bank:mihon', f: 'state', v: 'wt', why: '2,000万円' })).s).toBe(422);
+  });
+  it('taskの次の一手は90文字まで', async () => { expect((await set('task:t1', 'next', 'あ'.repeat(90))).s).toBe(200); expect((await set('task:t1', 'next', 'あ'.repeat(91))).s).toBe(422); });
+});
+
+describe('書き換えと戻し', () => {
+  it('変えて、記録が残り、戻せる', async () => {
+    const a = await set('bank:mihon', 'state', 'wt', { was: 'me' }); expect(a.j).toMatchObject({ was: 'me', now: 'wt', n: 1 });
+    expect((await call('GET', '/item?k=bank:mihon')).j[0]).toMatchObject({ state: 'wt', next: '見本の書類をそろえる' });
+    expect((await set('bank:mihon', 'state', 'wt')).j.same).toBe(true);
+    const c = await set('bank:mihon', 'state', 'ok', { was: 'me' }); expect(c.s).toBe(409); expect(c.j.now).toBe('wt');
+    await set('bank:mihon', 'state', 'ok'); expect((await call('POST', '/item', { undo: 1, why: '戻す' })).s).toBe(409);
+    await call('POST', '/item', { undo: 2, why: '戻す' }); const u = await call('POST', '/item', { undo: 3, why: 'もう1度戻す' }); expect(u.j.now).toBe('ok');
+    const h = (await call('GET', '/item?history=bank:mihon')).j; expect(h).toHaveLength(4); expect(h.at(-1)).toMatchObject({ n: 1, f: 'state', old: 'me', new: 'wt', by: 'test-ai', why: '試験で書き換える' }); expect(h[0].at).toMatch(/\+09:00$/);
+  });
+  it('版に入っていたお金の文にも戻せる', async () => { db.prepare("UPDATE kanri_item SET base=? WHERE k='bank:mihon'").run(JSON.stringify({ state: 'me', next: '100万円の見本', who: 'AI', due: '', link: '' })); await set('bank:mihon', 'next', '見本'); expect((await call('POST', '/item', { undo: 1, why: '戻す' })).j.now).toBe('100万円の見本'); });
+  it('探すと5件まで、短い', async () => { const r = await call('GET', '/item?q=' + encodeURIComponent('見本')); expect(r.j).toHaveLength(5); expect((await call('GET', '/item?q=' + encodeURIComponent('山田町'))).t.length).toBeLessThan(200); expect((await call('GET', '/item')).s).toBe(400); expect((await call('GET', '/item?q=%25')).j).toHaveLength(0); });
+});
+
+describe('鍵なしで読める暗号文', () => {
+  it('項目の文字が出ず、正しい鍵で開ける', async () => {
+    await set('bank:mihon', 'next', '見本の次の一手'); await set('bank:mihon', 'state', 'wt'); await set('bank:mihon', 'state', 'ok');
+    const r = await call('GET', '/live', undefined, { Authorization: '' }); expect(r.s).toBe(200); expect(r.t).not.toMatch(/見本|mihon|"k"|"v"|"items"|"why"/); expect(Object.keys(r.j).sort()).toEqual(['cipher', 'iv', 'keyId', 'schema', 'sha256', 'wrappedKey']);
+    expect(r.h.get('Access-Control-Allow-Origin')).toBe(PAGE_ORIGIN);
+    const v = open(r.j); expect(v.n).toBe(3); expect(v.items.map((x) => [x.k, x.f, x.v])).toEqual([['bank:mihon', 'next', '見本の次の一手'], ['bank:mihon', 'state', 'ok']]); expect(Object.keys(v.items[0]).sort()).toEqual(['at', 'f', 'k', 'n', 'v']);
+  });
+  it('版に入った分は出ない', async () => { await set('bank:mihon', 'state', 'wt'); db.prepare("UPDATE kanri_item SET base=? WHERE k='_meta'").run('{"fold":1,"deny":[]}'); const v = open((await call('GET', '/live')).j); expect(v).toEqual({ n: 1, items: [] }); });
+  it('表が無ければ503で、中身を言わない', async () => { env.DB = d1(new DatabaseSync(':memory:')); const r = await call('GET', '/live'); expect(r.s).toBe(503); expect(r.t).toBe('{"error":"unavailable"}'); expect((await call('GET', '/item?q=a')).s).toBe(503); });
+  it('書き込みは受けない', async () => { expect((await call('POST', '/live', {})).s).toBe(405); expect((await call('GET', '/x')).s).toBe(404); });
+});
+
+describe('MCP', () => {
+  it('つなぐ、一覧、探す、変える、戻す', async () => {
+    expect((await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })).j.result.serverInfo.name).toBe('kanri-live');
+    expect((await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' })).j.result.tools).toHaveLength(TOOLS.length); expect((await call('POST', '/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' })).s).toBe(202);
+    expect((await mcp('kanri_find', { q: '見本銀行' })).o[0].k).toBe('bank:mihon');
+    const a = await mcp('kanri_set', { k: 'bank:mihon', f: 'due', v: soon, why: '試験' }); expect(a.o).toMatchObject({ ok: true, was: '', now: soon });
+    expect((await mcp('kanri_undo', { n: a.o.n, why: '戻す' })).o.now).toBe('');
+    const b = await mcp('kanri_set', { k: 'bank:mihon', f: 'next', v: '100万円', why: '試験' }); expect(b.e).toBe(true); expect(b.o.ok).toBe(false);
+    expect((await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'constructor' } })).j.error.code).toBe(-32602);
+  });
+});
