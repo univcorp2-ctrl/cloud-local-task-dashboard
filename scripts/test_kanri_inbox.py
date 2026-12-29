@@ -46,6 +46,10 @@ class Result(unittest.TestCase):
         a = {"src": "hiro", "k": "all"}
         for t in ("見本銀行にこの文を送って", "見積もりの額を振り込んで", "この下書きは削除して", "noteに投稿して"):
             self.assertTrue(I.held({**a, "t": t}), t)
+        for t in ("業者に電話して", "担当へ架電して", "TELして", "申込書に署名して", "電子サインして", "押印して返す", "ハンコを押して", "材料を注文して", "部品を発注して", "この本を購入して", "切手を買って", "規約に同意して", "条件を承諾して", "見積もりを承認して", "資料を共有して", "フォルダーをシェアして", "カレンダーに招待して"):
+            self.assertTrue(I.held({**a, "t": t}), t)
+        for t in ("デザインを直して", "サインインの画面を調べて", "購入候補を比べて"):
+            self.assertFalse(I.held({**a, "t": t}), t)
         for t in ("条件を調べて一覧にして", "期限を直して"):
             self.assertFalse(I.held({**a, "k": "bank:mihon", "t": t}), t)
         self.assertTrue(I.held({**a, "k": "bank:mihon", "t": "返信して"}))
