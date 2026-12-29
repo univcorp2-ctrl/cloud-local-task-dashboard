@@ -87,8 +87,8 @@ const said = (v, max) => {
   return s;
 };
 function asks(db, all, meta, now, keys) {
-  const JOIN = "SELECT a.n,a.k,a.l,a.t,a.at,COALESCE(e.st,'new') st,e.note,e.link,e.by_ AS \"by\",COALESCE(e.at,a.at) up,COALESCE(e.n,0) e,(SELECT r.note FROM kanri_ask_ev r WHERE r.ask=a.n AND r.st='re' ORDER BY r.n DESC LIMIT 1) re,COALESCE((SELECT MAX(r.n) FROM kanri_ask_ev r WHERE r.ask=a.n AND r.st='re'),0) turn FROM kanri_ask a LEFT JOIN kanri_ask_ev e ON e.n=(SELECT MAX(n) FROM kanri_ask_ev WHERE ask=a.n)";
-  const row = (r, M) => ({ n: r.n, k: r.k, l: r.l || M?.items.get(r.k)?.label || '', t: r.t, at: r.at, st: r.st, up: r.up, ...(r.note && r.st !== 're' ? { note: r.note } : {}), ...(r.link ? { link: JSON.parse(r.link) } : {}), ...(r.re ? { re: r.re } : {}) });
+  const JOIN = "SELECT a.n,a.k,a.l,a.t,a.at,a.src,COALESCE(e.st,'new') st,e.note,e.link,e.by_ AS \"by\",COALESCE(e.at,a.at) up,COALESCE(e.n,0) e,(SELECT r.note FROM kanri_ask_ev r WHERE r.ask=a.n AND r.st='re' ORDER BY r.n DESC LIMIT 1) re,COALESCE((SELECT MAX(r.n) FROM kanri_ask_ev r WHERE r.ask=a.n AND r.st='re'),0) turn FROM kanri_ask a LEFT JOIN kanri_ask_ev e ON e.n=(SELECT MAX(n) FROM kanri_ask_ev WHERE ask=a.n)";
+  const row = (r, M) => ({ n: r.n, k: r.k, l: r.l || M?.items.get(r.k)?.label || '', t: r.t, at: r.at, src: r.src, st: r.st, up: r.up, ...(r.note && r.st !== 're' ? { note: r.note } : {}), ...(r.link ? { link: JSON.parse(r.link) } : {}), ...(r.re ? { re: r.re } : {}) });
   const one = async (n) => (Number.isInteger(n) && (await all(JOIN + ' WHERE a.n=?', n))[0]) || bad('その番号の指示は無い', 404);
   // 見た時の最後の番号と同じ時だけ足す。2つのAIが同時に受け取っても、片方だけが通る
   const ev = async (r, st, note, link, by) => {
@@ -126,7 +126,17 @@ function asks(db, all, meta, now, keys) {
       const L = (await all(JOIN + " WHERE COALESCE(e.st,'new') IN ('new','re','got','go') ORDER BY a.n LIMIT 20")), M = L.length ? await meta() : null;
       return L.map((r) => ({ ...row(r, M), turn: r.turn, ...(r.st === 'go' && t - Date.parse(r.up) > LATE ? { late: true } : {}) }));
     },
+    // AIが、担当がAIの行を自分で始める時（毎日の作業）。画面では「自動」と出て、太田さんの指示とは分かれる
+    async start(o) {
+      keys(o, ['start', 't']);
+      const M = await meta(), it = M.items.get(o.start) || bad('その行は無い', 404), t = said(o.t, 300);
+      if ((await all(JOIN + " WHERE a.k=? AND COALESCE(e.st,'new') IN ('new','re','got','go','wait')", it.k))[0]) bad('この行は、もう動いている', 409);
+      if ((await all("SELECT count(*) c FROM kanri_ask WHERE src='ai' AND at>=?", jstDay(now())))[0].c >= 10) bad('自動で始めるのは1日10件まで', 429);
+      const x = await db.prepare("INSERT INTO kanri_ask (k,l,t,at,rid,src) VALUES (?,'',?,?,?,'ai')").bind(it.k, t, jstIso(now()), crypto.randomUUID()).run();
+      return { ok: true, n: Number(x.meta.last_row_id), st: 'new' };
+    },
     async answer(o, by) {
+      if (o && typeof o === 'object' && 'start' in o) return this.start(o);
       keys(o, ['n', 'st', 'note', 'link']);
       if (!['got', 'go', 'ok', 'wait', 'no', 'new'].includes(o.st)) bad('st は got（受け取った） go（始めた） ok（終わった） wait（太田さんの一言待ち） no（できなかった） new（ほかのAIへ返す）');
       const M = await meta(), r = await one(o.n), late = r.st === 'go' && now() - Date.parse(r.up) > LATE;

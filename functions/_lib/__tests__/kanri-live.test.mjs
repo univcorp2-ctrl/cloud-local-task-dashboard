@@ -191,6 +191,12 @@ describe('AIへの指示', () => {
   it('2つのAIが同時に受け取っても、片方だけが通る', async () => { await say({ k: 'all', t: '見本', rid: rid() }); const r = await Promise.all([ans({ n: 1, st: 'go' }), ans({ n: 1, st: 'go' })]); expect(r.map((x) => x.s).sort()).toEqual([200, 409]); });
   it('2時間動きが無い指示は、ほかのAIが引き取れる', async () => { await say({ k: 'all', t: '見本', rid: rid() }); await ans({ n: 1, st: 'go' }); db.prepare("UPDATE kanri_ask_ev SET at='2026-01-01T00:00:00+09:00'").run(); expect((await call('GET', '/ask')).j[0].late).toBe(true); expect((await ans({ n: 1, st: 'go' })).s).toBe(200); });
   it.each([['ok', ''], ['wait', undefined], ['ok', 'あ'.repeat(201)], ['ok', '<b>'], ['ok', 'https://example.com'], ['ok', '03-1234-5678'], ['ok', 'ひみつの語'], ['zz', 'a']])('結果の文も形を確かめる %s %#', async (st, note) => { await say({ k: 'all', t: '見本', rid: rid() }); expect((await ans({ n: 1, st, note })).s).toBe(422); });
+  it('AIが自分で始めた作業は、太田さんの指示と分かれ、同じ行では重ならず、1日10件まで', async () => {
+    expect((await ans({ start: 'task:t1', t: '次の一手を進める' })).j).toMatchObject({ ok: true, n: 1 }); expect((await ans({ start: 'task:t1', t: '次の一手を進める' })).s).toBe(409); expect((await ans({ start: 'all', t: 'a' })).s).toBe(404);
+    await say({ k: 'all', t: '見本', rid: rid() }); expect((await live()).asks.map((x) => x.src)).toEqual(['hiro', 'ai']); expect((await say({ start: 'task:t1', t: 'a' })).s).toBeGreaterThan(400);
+    for (let i = 0; i < 9; i++) db.prepare("INSERT INTO kanri_ask (k,l,t,at,rid,src) VALUES ('all','','t',?,?,'ai')").run(new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 19) + '+09:00', 'q' + i);
+    expect((await ans({ start: 'bank:mihon', t: 'a' })).s).toBe(429);
+  });
   it('MCPでも同じ', async () => { await say({ k: 'all', t: '見本', rid: rid() }); expect((await mcp('kanri_asks', {})).o[0].n).toBe(1); await mcp('kanri_answer', { n: 1, st: 'go' }); expect((await mcp('kanri_answer', { n: 1, st: 'ok', note: '済み' })).o.ok).toBe(true); expect((await mcp('kanri_answer', { n: 1, st: 'ok', note: '済み' })).e).toBe(true); });
 });
 
