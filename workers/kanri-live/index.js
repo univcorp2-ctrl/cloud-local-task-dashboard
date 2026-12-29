@@ -163,6 +163,28 @@ export async function good(t, tk, now) {
   return !!m && Number(m[1]) > now && Number(m[1]) <= now + TK + 6e4 && crypto.subtle.verify('HMAC', await say(t, 'verify'), bin(m[2]), new TextEncoder().encode('kanri-say|' + m[1]));
 }
 
+// ---- 毎日の投資候補。PCの日次の処理（scripts/kanri_cand.py）が、上位だけを1日1回まるごと入れ替える。AIは使わない
+// 公開の掲載だけ。値段と利回りは物件の掲載の数字で、太田さんのお金の数字ではない。D1には暗号で置く
+const CAND = 'kanri-cand-v1', ISO = /^20\d\d-\d\d-\d\dT[\d:]{8}\+09:00$/;
+export function cands(o, now) {
+  const has = (x, ok) => x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).every((q) => ok.includes(q));
+  const str = (v, max, name, need) => { if (typeof v !== 'string' || (need && !v.trim()) || [...v].length > max || /[<>{}`"\\\p{Cc}\p{Cf}\u2028\u2029]/u.test(v) || /https?:|www\.|@/i.test(v.normalize('NFKC')) || LINK_PHONE.test(v.normalize('NFKC'))) bad(`${name} の形が違う`); return v.trim(); };
+  const n = (v, a, b, name) => (v === null || v === undefined ? null : typeof v === 'number' && Number.isFinite(v) && v >= a && v <= b ? v : bad(`${name} の数が違う`));
+  const when = (v, name) => (typeof v === 'string' && ISO.test(v) && Math.abs(now - Date.parse(v)) < 400 * 864e5 && Date.parse(v) < now + 6e5 ? v : bad(`${name} の時刻が違う`));
+  if (!has(o, ['at', 'ck', 'scan', 'off', 'rows'])) bad('候補の形が違う', 400);
+  if (!Array.isArray(o.rows) || !o.rows.length || o.rows.length > 60) bad('候補は1件から60件まで');
+  if (!has(o.off || {}, ['secret', 'gone', 'nolink', 'price', 'seen', 'cheap'])) bad('外した数の形が違う');
+  const seen = new Set(), rows = o.rows.map((r) => {
+    if (!has(r, ['i', 'g', 'c', 'n', 'a', 's', 'p', 'y', 'o', 'r', 'A', 'B', 'C', 'b', 'd', 'w', 'u'])) bad('候補の行に知らない項目がある');
+    if (typeof r.i !== 'string' || !/^[a-z0-9]{4,20}$/.test(r.i) || seen.has(r.i)) bad('候補の番号が違う'); seen.add(r.i);
+    if (!['h', 'b'].includes(r.g) || !['ok', 'no', 'x'].includes(r.c)) bad('候補の分け方が違う');
+    let u; try { u = new URL(r.u); } catch { bad('候補のリンクが違う'); }
+    if (r.u.length > 400 || !/^https:\/\/[a-z0-9.-]+\/[^\s"'<>\\`]*$/.test(r.u) || u.username || u.password || u.port || !u.hostname.includes('.')) bad('候補のリンクが違う');
+    return { i: r.i, g: r.g, c: r.c, n: str(r.n, 44, '名前', true), a: str(r.a, 24, '所在地', true), s: str(r.s, 44, '駅'), p: n(r.p, 1, 1e7, '価格') ?? bad('価格が無い'), y: n(r.y, 0, 100, '利回り'), o: n(r.o, 0, 100, '点数'), r: n(r.r, 1, 1000, '順位'), A: n(r.A, 0, 100, '点数'), B: n(r.B, 0, 100, '点数'), C: n(r.C, 0, 100, '点数'), b: n(r.b, 1900, 2100, '築年'), d: n(r.d, -1000, 100, '割安の率'), w: str(r.w, 60, '注意'), u: r.u };
+  });
+  return { at: when(o.at, 'データ'), ck: when(o.ck, '確かめた'), scan: n(o.scan, 0, 1e9, '全体の数') || 0, off: Object.fromEntries(Object.entries(o.off || {}).map(([k, v]) => [k, n(v, 0, 1e6, '外した数') || 0])), rows };
+}
+
 // ---- 保存。kanri_base は版に入っている一覧（暗号のまま1行）、kanri_change は変更の記録。記録は足すだけで、消さない
 export function store(db, now = () => Date.now()) {
   const all = async (q, ...a) => (await db.prepare(q).bind(...a).all()).results || [];
@@ -181,9 +203,22 @@ export function store(db, now = () => Date.now()) {
     return Number(r.meta.last_row_id);
   };
   const keys = (o, ok) => { if (!o || typeof o !== 'object' || Array.isArray(o)) bad('中身が無い', 400); const x = Object.keys(o).filter((q) => !ok.includes(q)); if (x.length) bad('知らない項目がある。使えるのは ' + ok.join(' ')); };
+  const cand = async () => { const R = Object.fromEntries((await all("SELECT id,body FROM kanri_base WHERE id IN ('cand','key')")).map((r) => [r.id, JSON.parse(r.body)])); return R.cand && R.key ? unseal(R.cand, R.key, CAND) : null; };
   return {
+    cand,
+    async setCand(o) { // まるごと入れ替え。前より古いデータでは上書きしない
+      const v = cands(o, now()), old = await cand().catch(() => null);
+      if (old && Date.parse(v.at) < Date.parse(old.at)) bad('いまの一覧より古いデータ', 409, { at: old.at });
+      const t = await transport(db);
+      await db.prepare("INSERT OR REPLACE INTO kanri_base (id,body) VALUES ('cand',?)").bind(JSON.stringify(await seal(v, t.pub, t.keyId, CAND))).run();
+      return { ok: true, at: v.at, rows: v.rows.length };
+    },
     async find(o) {
       keys(o, ['q', 'k', 'due']);
+      if (typeof o.k === 'string' && o.k.startsWith('prop:c-')) { // 毎日の候補の1件。「AIに指示」を受けたAIが、価格と掲載のリンクを読む
+        const c = await cand(), r = c?.rows.find((x) => 'prop:c-' + x.i === o.k) || bad('その候補は、いまの一覧に無い', 404);
+        return [{ k: o.k, label: r.n, 所在地: r.a, 駅: r.s, 価格万円: r.p, 利回り: r.y, 総合: r.o, 注意: r.w, 元のページ: { ok: '確かめた', no: 'まだ見ていない', x: '先に確かめる' }[r.c], 掲載: r.u, データ: c.at }];
+      }
       const M = await meta(), { fold } = M;
       if (o.due !== undefined) { // 期限が近い行と、太田さんの番の行。提案を作るAIが1回で読む分
         const d = Number(o.due); if (!Number.isInteger(d) || d < 0 || d > 60) bad('due は 0 から 60 までの日数', 400);
@@ -258,16 +293,20 @@ export async function transport(db) {
   }
   return JSON.parse(row.body);
 }
+async function unseal(p, t, schema) {
+  if (p.schema !== schema || p.keyId !== t.keyId) throw new Error('base');
+  const prv = await crypto.subtle.importKey('pkcs8', bin(t.prv), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']);
+  const key = await crypto.subtle.importKey('raw', await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, prv, bin(p.wrappedKey)), 'AES-GCM', false, ['decrypt']);
+  const data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bin(p.iv), additionalData: new TextEncoder().encode(`${schema}|${p.keyId}|${p.sha256}`) }, key, bin(p.cipher));
+  if (await hex(data) !== p.sha256) throw new Error('base');
+  return JSON.parse(new TextDecoder().decode(data));
+}
 let base = { sha256: '', v: null };
 async function openBase(all) {
   const R = Object.fromEntries((await all('SELECT id,body FROM kanri_base')).map((r) => [r.id, JSON.parse(r.body)])), p = R.base, t = R.key;
   if (!p || !t || p.schema !== 'kanri-base-v1' || p.keyId !== t.keyId) throw new Error('base');
   if (base.sha256 === p.sha256 && base.keyId === p.keyId) return base.v;
-  const prv = await crypto.subtle.importKey('pkcs8', bin(t.prv), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']);
-  const key = await crypto.subtle.importKey('raw', await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, prv, bin(p.wrappedKey)), 'AES-GCM', false, ['decrypt']);
-  const data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bin(p.iv), additionalData: new TextEncoder().encode(`kanri-base-v1|${p.keyId}|${p.sha256}`) }, key, bin(p.cipher));
-  if (await hex(data) !== p.sha256) throw new Error('base');
-  const j = JSON.parse(new TextDecoder().decode(data));
+  const j = await unseal(p, t, 'kanri-base-v1');
   const v = { fold: Number(j.fold) || 0, deny: Array.isArray(j.deny) ? j.deny : [], items: new Map([...j.items.filter((r) => KINDS.includes(r.k.split(':')[0])), ...FRAMES.map((r) => ({ ...r, base: j.frames?.[r.k] || {}, goal: j.goals?.[r.k] || '' }))].map((r) => [r.k, r])) };
   base = { sha256: p.sha256, keyId: p.keyId, v };
   return v;
@@ -323,8 +362,8 @@ export async function handle(request, env, ask = fetch) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Max-Age': '600' } });
     if (request.method !== 'GET') return out({ error: 'method' }, 405, cors);
     try {
-      const [v, asks, poll, t] = await Promise.all([S.live(), S.liveAsks(), S.poll(), (async () => transport(env.DB))()]);
-      return out(await seal({ ...v, asks, poll, tk: await ticket(t, Date.now()) }, env.TEST_PUB, env.TEST_KID), 200, cors);
+      const [v, asks, poll, cand, t] = await Promise.all([S.live(), S.liveAsks(), S.poll(), S.cand().catch(() => null), (async () => transport(env.DB))()]);
+      return out(await seal({ ...v, asks, poll, ...(cand ? { cand } : {}), tk: await ticket(t, Date.now()) }, env.TEST_PUB, env.TEST_KID), 200, cors);
     } catch { return out({ error: 'unavailable' }, 503, cors); }
   }
   if (u.pathname === '/pub' && request.method === 'GET') {
@@ -342,7 +381,7 @@ export async function handle(request, env, ask = fetch) {
       return out(await S.say(m), 200, cors);
     } catch (e) { return e instanceof Bad ? out({ ok: false, error: e.message, ...e.more }, e.status, cors) : out({ ok: false, error: 'unavailable' }, 503, cors); }
   }
-  if (!['/item', '/mcp', '/ask'].includes(u.pathname)) return out({ error: 'not found' }, 404);
+  if (!['/item', '/mcp', '/ask', '/cand'].includes(u.pathname)) return out({ error: 'not found' }, 404);
   if (origin) return out({ error: 'origin' }, 403);
   const a = await allowed(request, ask);
   if (a !== 200) return out({ error: a === 503 ? 'auth unavailable' : 'authentication required' }, a, { 'WWW-Authenticate': 'Bearer' });
@@ -350,6 +389,7 @@ export async function handle(request, env, ask = fetch) {
   try {
     if (u.pathname === '/mcp') return request.method === 'POST' ? await rpc(S, await body(request, 8000), by) : out({ error: 'POST only' }, 405, { Allow: 'POST' });
     if (u.pathname === '/ask') return request.method === 'GET' ? out(await S.open(by)) : request.method === 'POST' ? out(await S.answer(await body(request, 4000), by)) : out({ error: 'method' }, 405);
+    if (u.pathname === '/cand') return request.method === 'POST' ? out(await S.setCand(await body(request, 60000))) : out({ error: 'POST only' }, 405, { Allow: 'POST' });
     if (request.method === 'GET') {
       const q = Object.fromEntries(u.searchParams);
       return out(q.history !== undefined ? await S.history(q.history) : await S.find(q));

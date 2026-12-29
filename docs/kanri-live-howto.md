@@ -67,3 +67,19 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\kanri-live\scripts\register_
 - 登録して最初に見に来ると、画面に「AIに指示」の欄が出る。何もしない見本の指示が1件入れてあるので、5分から15分で「終わった」になれば、道は通っている。
 - 止める時は、同じ命令の最後に `-Remove` を付ける。画面の欄は残るが、最後に見に来た時刻が出る。
 - 1項目を変えて戻すだけの確かめは `python kanri.py once task:nc02c6b`。`try` は、断られるはずの書き込みまで全部試すので別物。
+
+## 毎日の投資候補を画面に出す（AIは使わない）
+
+`/kanri/` の「買う物件」の一覧の中に、毎日の物件分析（Investment Lab）の上位を「仮」として出す。いま進めている物件とは分け、計画の計算には入れない。
+
+- 動き：日次の処理が出したJSON → `scripts/kanri_cand.py` → `POST /cand`（いつもの鍵）→ D1に暗号で1行 → 画面が `/live` で受け取る。ページの公開し直しは要らない。
+- 試し：`python scripts/kanri_cand.py 入力 --out 結果.json`。どこへも送らない。
+- 渡す：同じ文に `--send` を付ける。0件、古いデータ、形の違う行が1つでもある時は断られ、画面は前の一覧のまま残る。
+- 入力の形：`run_at` と `tabs`（`overall` `A` `B` `C`）。1行に `id title pref city type price yield_pct station walk_min overall score_A score_B score_C discount build_year status is_confidential evidence_link`。
+- 載せない行：`is_confidential` が `false` と書かれていない行、`status` が `removed`、https のリンクが無い行、1都3県の外、元のページで掲載が終わっていた行、元のページの価格と1割より違う行（点数の元が違うため）。
+- 分け方：`ok` 元のページで価格を確かめた、`no` 元のページを読めなかった、`x` 先に確かめる（借地、再建築不可、目安の半分以下、利回り25%以上。5件まで）。
+- 元のページは1件につき1回だけ読む。断られたら読み直さず、`no` にする。
+- 数の上限：戸建て20件、一棟と店舗10件、先に確かめる物はそれぞれ5件。
+- 画面の候補から出た「AIに指示」は `prop:c-番号`。`GET /item?k=prop:c-番号` で、価格、駅、掲載のリンクが読める。
+
+毎日の動かし方（案。まだ登録していない）：新しい予定は作らず、日次の処理の最後に、上の `--send` の1行を足す。1日1回、約1分、AIは0回。失敗しても日次の処理は止めない。画面には、データの日付と、3日目からは「何日前のデータ」と出る。止める時は、その1行を消す。

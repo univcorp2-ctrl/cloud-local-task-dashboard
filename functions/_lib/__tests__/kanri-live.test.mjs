@@ -226,3 +226,30 @@ describe('おすすめと枠', () => {
   it('案は消せて、履歴から戻せる', async () => { const a = await set('bank:mihon', 'idea', { t: '見本の案', why: '理由' }); expect((await set('bank:mihon', 'idea', '')).s).toBe(200); expect((await call('GET', '/item?k=bank:mihon')).j[0].idea).toBe(''); expect(a.j.ok).toBe(true); });
   it('提案を作るAIは、期限の近い行と枠を1回で読める', async () => { await setBase({ goals: { 'frame:re': '見本の目標' } }); expect((await call('GET', '/item?due=14')).j.find((x) => x.k === 'frame:re').goal).toBe('見本の目標'); await set('prop:p1', 'who', 'AI'); await set('prop:p1', 'state', 'ok'); const r = await call('GET', '/item?due=14'); expect(r.s).toBe(200); expect(r.j.map((x) => x.k)).toEqual(expect.arrayContaining(['frame:re', 'frame:bu', 'frame:ai', 'bank:mihon'])); expect(r.j.map((x) => x.k)).not.toContain('prop:p1'); expect((await call('GET', '/item?due=99')).s).toBe(400); });
 });
+
+describe('毎日の投資候補', () => {
+  const iso = (d = 0) => new Date(Date.now() + 9 * 36e5 + d).toISOString().slice(0, 19) + '+09:00';
+  const row = (i, more = {}) => ({ i: 'aa0' + i, g: 'h', c: 'no', n: '見本区見本町' + i + ' 戸建て', a: '東京都見本区', s: '見本線 見本 徒歩9分', p: 1780, y: 11.46, o: 57.7, r: i, A: 90, B: 34, C: 4, b: 1984, d: 20, w: '', u: 'https://example.com/tokyo/dim1004/3825566/show.html', ...more });
+  const C = (rows = [row(1), row(2)], more = {}) => ({ at: iso(-864e5), ck: iso(), scan: 254736, off: { secret: 3, gone: 1 }, rows, ...more });
+  const post = (b, h) => call('POST', '/cand', b, h);
+  const live = async () => open(JSON.parse(await (await handle(new Request(H + '/live'), env, ask)).text()));
+  it('入れると、暗号で置かれ、鍵のある画面だけに出る', async () => {
+    expect((await live()).cand).toBeUndefined(); expect((await post(C())).j).toMatchObject({ ok: true, rows: 2 });
+    expect(db.prepare("SELECT body FROM kanri_base WHERE id='cand'").get().body).not.toMatch(/見本|example|1780/);
+    const t = await (await handle(new Request(H + '/live'), env, ask)).text(); expect(t).not.toMatch(/見本|example/); expect(open(JSON.parse(t)).cand.rows[0]).toMatchObject({ i: 'aa01', p: 1780, u: row(1).u });
+    expect((await set('bank:mihon', 'state', 'wt')).s).toBe(200);
+  });
+  it('鍵なし、違う鍵、ほかのサイト、GETでは入らない', async () => {
+    expect((await post(C(), { Authorization: '' })).s).toBe(401); expect((await post(C(), { Authorization: 'Bearer ' + 'x'.repeat(40) })).s).toBe(403); expect((await post(C(), { Origin: PAGE_ORIGIN })).s).toBe(403); expect((await call('GET', '/cand')).s).toBe(405);
+    expect(db.prepare("SELECT count(*) c FROM kanri_base WHERE id='cand'").get().c).toBe(0);
+  });
+  it.each([[{ n: '<b>' }], [{ n: '' }], [{ n: 'あ'.repeat(45) }], [{ n: '03-1234-5678' }], [{ n: 'a@example.com' }], [{ u: 'http://example.com/a' }], [{ u: 'javascript:alert(1)' }], [{ u: 'https://a:b@example.com/a' }], [{ u: 'https://example.com/"onclick' }], [{ u: 5 }], [{ p: null }], [{ p: '1780' }], [{ y: 101 }], [{ g: 'z' }], [{ c: 'yes' }], [{ i: 'aa02' }], [{ i: '../x' }], [{ is_confidential: false }], [{ w: 'あ'.repeat(61) }]])('形の違う行が1つでもあれば、全部断る %#', async (m) => { expect((await post(C([row(1, m), row(2)]))).s).toBeGreaterThanOrEqual(400); expect(db.prepare("SELECT count(*) c FROM kanri_base WHERE id='cand'").get().c).toBe(0); });
+  it('0件、61件、古いデータ、先の時刻では入れ替わらない', async () => {
+    expect((await post(C([]))).s).toBe(422); expect((await post(C(Array.from({ length: 61 }, (_, i) => row(1, { i: 'bb' + (100 + i) }))))).s).toBe(422); expect((await post(C(undefined, { at: iso(864e5) }))).s).toBe(422);
+    expect((await post(C())).s).toBe(200); expect((await post(C(undefined, { at: iso(-2 * 864e5) }))).s).toBe(409); expect((await post(C([row(3)], { at: iso(-36e5) }))).s).toBe(200); expect((await live()).cand.rows.map((r) => r.i)).toEqual(['aa03']);
+  });
+  it('「AIに指示」を受けたAIは、その候補の価格とリンクを読める。書き換えはできない', async () => {
+    await post(C()); expect((await call('GET', '/item?k=prop:c-aa01')).j[0]).toMatchObject({ label: row(1).n, 価格万円: 1780, 掲載: row(1).u }); expect((await call('GET', '/item?k=prop:c-zz99')).s).toBe(404); expect((await set('prop:c-aa01', 'next', '見本')).s).toBe(404);
+  });
+  it('候補の行が壊れていても、ほかは出る', async () => { db.prepare("INSERT INTO kanri_base VALUES ('cand','{}')").run(); const v = await live(); expect(v.items).toEqual([]); expect(v.cand).toBeUndefined(); expect((await post(C())).s).toBe(200); });
+});
