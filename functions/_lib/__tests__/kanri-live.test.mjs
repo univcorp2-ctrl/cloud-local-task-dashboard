@@ -53,6 +53,29 @@ describe('決まり', () => {
   it('taskの次の一手は90文字まで', async () => { expect((await set('task:t1', 'next', 'あ'.repeat(90))).s).toBe(200); expect((await set('task:t1', 'next', 'あ'.repeat(91))).s).toBe(422); });
 });
 
+describe('入力追加ガードと公開鍵の再利用', () => {
+  it('7桁以上の連続数字を拒み、短い数字・日付・戸数は通す', async () => {
+    for (const v of ['1234567', '１２３４５６７８']) expect((await set('bank:mihon', 'next', v)).s).toBe(422);
+    expect((await set('bank:mihon', 'state', 'wt', { why: '1234567' })).s).toBe(422);
+    expect(db.prepare('SELECT count(*) c FROM kanri_change').get().c).toBe(0);
+    for (const v of ['123456', '3.5', '1/10', '6戸']) expect((await set('bank:mihon', 'next', v)).s).toBe(200);
+  });
+  it('リンクのパス・クエリ・フラグメントの電話番号を拒む', async () => {
+    for (const u of ['https://example.com/03-0000-0000', 'https://example.com/?tel=09000000000', 'https://example.com/?tel=03%2D0000%2D0000', 'https://example.com/#tel=03+0000+0000', 'https://example.com/?tel=%2B81-90-0000-0000', 'https://example.com/?tel=' + encodeURIComponent('０３－００００－００００')]) expect((await set('bank:mihon', 'link', { t: '見本', u })).s).toBe(422);
+    expect(db.prepare('SELECT count(*) c FROM kanri_change').get().c).toBe(0);
+    for (const u of ['https://example.com/2027/1/10', 'https://example.com/?id=123456789012345678', 'https://example.com/?q=6']) expect((await set('bank:mihon', 'link', { t: '見本', u })).s).toBe(200);
+  });
+  it('/pubを2回読んでも既存鍵の行を再作成しない', async () => {
+    const keyRow = () => db.prepare("SELECT body FROM kanri_base WHERE id='key'").get().body;
+    const prior = createHash('sha256').update(keyRow()).digest('hex');
+    const before = db.prepare("SELECT count(*) c FROM kanri_base WHERE id='key'").get().c;
+    const a = await call('GET', '/pub', undefined, { Authorization: '' }), b = await call('GET', '/pub', undefined, { Authorization: '' });
+    expect([a.s,b.s]).toEqual([200,200]); expect(a.j).toEqual(b.j); expect(Object.keys(a.j).sort()).toEqual(['keyId','pub']);
+    expect(createHash('sha256').update(keyRow()).digest('hex')).toBe(prior);
+    expect(db.prepare("SELECT count(*) c FROM kanri_base WHERE id='key'").get().c).toBe(before); expect(before).toBe(1);
+  });
+});
+
 describe('書き換えと戻し', () => {
   it('変えて、記録が残り、戻せる', async () => {
     const a = await set('bank:mihon', 'state', 'wt', { was: 'me' }); expect(a.j).toMatchObject({ was: 'me', now: 'wt', n: 1 });
