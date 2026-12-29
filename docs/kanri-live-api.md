@@ -1,7 +1,7 @@
 # 管理会計ページを1項目ずつ書き換えるAPIとMCP（仕様 v1）
 
 目的：`https://investment-plan-2027-2031.pages.dev/kanri/` の状態・次の一手・担当・期限・リンクを、ページを公開し直さずに1項目だけ変える。
-置き場：Cloudflare Worker `kanri-live`（`workers/kanri-live/`、https://kanri-live.univcorp2.workers.dev ）と、D1 `hiro-data` の表2つ（`kanri_item` と `kanri_change`）。タスクコントロールセンターの本体とは分けてあるので、こちらを直しても本体は変わらない。鍵だけを共用する。
+置き場：Cloudflare Worker `kanri-live`（`workers/kanri-live/`、https://kanri-live.univcorp2.workers.dev ）と、D1 `hiro-data` の表2つ（`kanri_base` と `kanri_change`）。タスクコントロールセンターの本体とは分けてあるので、こちらを直しても本体は変わらない。鍵だけを共用する。
 /kanri/ 側（読み込みと画面）は別の置き場にあり、このリポジトリには無い。
 
 ## 守ること
@@ -13,12 +13,13 @@
 
 ## 保存（D1 `hiro-data`、`workers/kanri-live/schema.sql`）
 ```sql
-CREATE TABLE IF NOT EXISTS kanri_item (k TEXT PRIMARY KEY, label TEXT NOT NULL, base TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS kanri_base (id TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS kanri_change (n INTEGER PRIMARY KEY AUTOINCREMENT, k TEXT NOT NULL, f TEXT NOT NULL, old TEXT NOT NULL, new TEXT NOT NULL, by_ TEXT NOT NULL, at TEXT NOT NULL, why TEXT NOT NULL, undo_of INTEGER);
 CREATE INDEX IF NOT EXISTS kanri_change_kf ON kanri_change (k, f, n);
 ```
-- `kanri_item.k` は `bank:ID` `prop:ID` `task:ID` `work:ID`。`base` は版に入っている値のJSON `{state,next,who,due,link}`。中身はClaudeが版ごとに入れる。
-- 特別な行 `k='_meta'`：`base` は `{"fold":番号,"deny":["書けない語",…]}`。`fold` 以下の変更は、もう版に入っている。
+- `kanri_base` の `base` の行：版に入っている一覧 `{fold,deny,items:[{k,label,base:{state,next,who,due,link}}]}` を、暗号のまま1行で置く。k は `bank:ID` `prop:ID` `task:ID` `work:ID`。版を公開するたびにClaudeが入れ替える。
+- `key` の行：Workerが自分で作った鍵の組。公開するほうだけを `GET /pub` で返す。一覧はこの公開鍵で包む（形は `/live` と同じで、schema は `kanri-base-v1`）。
+- `fold`：この番号までの変更は、もう版に入っている。`deny`：書けない語。行の `lock`：お金の数字が入っていて、ここからは変えられない項目。
 - いまの値＝その k,f で `fold` より新しい最後の `new`。無ければ `base`。
 
 ## 書ける項目
@@ -30,7 +31,7 @@ CREATE INDEX IF NOT EXISTS kanri_change_kf ON kanri_change (k, f, n);
 | due | 期限 | `YYYY-MM-DD`（実在する日、日本時間の今日以降）か、空文字 |
 | link | 関連リンク | `{"t":"名前 1〜30文字","u":"https://…"}` か、空文字。u は `new URL()` で読め、https、ユーザー名とパスワードなし、400文字まで、空白・`"`・`'`・`<`・`>`・`\`・制御文字なし |
 
-文（next、link.t、why）に共通：前後の空白を取る。改行と制御文字、`< > { } \` バッククォート、`http:` `https:` `www.` `@`、電話番号の形（`0\d{1,4}-?\d{2,4}-?\d{3,4}`）、お金と率（数字の後に 億・万・円・%・％・パーセント。全角の数字も）、`_meta.deny` の語があれば 422。
+文（next、link.t、why）に共通：前後の空白を取る。改行と制御文字、`< > { } \` バッククォート、`http:` `https:` `www.` `@`、電話番号の形（`0\d{1,4}-?\d{2,4}-?\d{3,4}`）、お金と率（数字の後に 億・万・円・%・％・パーセント。全角の数字も）、`deny` の語があれば 422。
 知らない k、知らない f、余分なキーは 422。why は必須で1〜120文字。
 
 ## 口
