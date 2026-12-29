@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { authHeaders, useOwnerToken } from './controlState';
 import './task-hub.css';
+import StrategyBoard, { bankRelated, type StrategyView } from './StrategyBoard';
 
 /* ───────── types ───────── */
 export type HubTask = {
   id: string; url: string; title: string; category: string; priority: string; status: string; owner: string; executor: string;
   assignedAi?: string; autonomy?: string; due: string | null; nextAction: string; humanAction: string; executionStatus: string;
   order?: number | null; completed: boolean; deadline?: string | null; plannedDue?: string | null; priorityClass?: string; blocker?: string; urgency?: string; important?: boolean;
-  hiroNote?: string; hiroNoteAt?: string | null; lastEditedAt?: string | null; goal?: string; parentIds?: string[]; evidenceUrl?:string|null; freshness?:string; linkStatus?:string;
+  hiroNote?: string; hiroNoteAt?: string | null; lastEditedAt?: string | null; goal?: string; parentIds?: string[]; evidenceUrl?:string|null; freshness?:string; linkStatus?:string; planStart?:string|null; planEnd?:string|null; estimatedHours?:number|null; executionWbs?:string;
 };
 export type HubDeal = {
   id: string; url: string; name: string; stage: string; status: string; rank: string; score: number | null; genre: string; kind: string;
@@ -164,6 +165,8 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
   const [partial,setPartial]=useState(false);
   const requestVersion=useRef(0);
   const [filter, setFilter] = useState<Filter>('hiroFocus');
+  const [strategyView,setStrategyView]=useState<StrategyView>('projects');
+  const [strategyRevision,setStrategyRevision]=useState(0);
   const [category, setCategory] = useState('all');
   const [stage, setStage] = useState('all');
   const [allDeals, setAllDeals] = useState(false);
@@ -206,7 +209,7 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
   },[]);
   useEffect(()=>{setTasks(null);setDeals(null);setFetchedAt('');setSourceEditedAt(null);void reload();const id=window.setInterval(()=>void reload(),120_000);return()=>{requestVersion.current++;window.clearInterval(id);};},[reload,token]);
 
-  const visible = useMemo(() => (tasks ?? []).filter((t) => matches(t, filter) && (category === 'all' || t.category === category) && (`${t.title} ${t.nextAction} ${t.category} ${t.blocker ?? ''}`).toLowerCase().includes(query.toLowerCase())), [tasks, filter, query, category]);
+  const visible = useMemo(() => (tasks ?? []).filter((t) => (strategyView!=='bank'||bankRelated(t)) && matches(t, filter) && (category === 'all' || t.category === category) && (`${t.title} ${t.nextAction} ${t.category} ${t.blocker ?? ''}`).toLowerCase().includes(query.toLowerCase())), [tasks, filter, query, category,strategyView]);
   const counts = useMemo(() => {
     const all = tasks ?? [];
     const active = all.filter((t) => !['⑤保留'].includes(t.priorityClass ?? ''));
@@ -239,6 +242,7 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
       setTasks((p) => p?.filter((x) => x.id !== t.id) ?? null);
       setRecentDone((p) => [{ ...t, completed: true, lastEditedAt: new Date().toISOString() }, ...p]);
       setNotice(`「${t.title.slice(0, 30)}」をNotionで完了にしました。${auditWarn(j)}`);
+      setStrategyRevision(n=>n+1);
     } catch (e) { setNotice(e instanceof Error ? e.message : '保存失敗'); } finally { setBusy(null); }
   }
   async function saveTask(t: HubTask, e: Edit, snap: Edit) {
@@ -252,7 +256,7 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
     try {
       const j = await patch('/api/private-tasks', body);
       setTasks((p) => p?.map((x) => x.id === t.id ? { ...x, ...('nextAction' in body ? { nextAction: e.nextAction } : {}), ...('due' in body ? { plannedDue: e.due || null, due: e.due || x.deadline || null } : {}), hiroNote: e.instruction.trim() ? e.instruction.trim() : x.hiroNote, lastEditedAt: new Date().toISOString() } : x) ?? null);
-      setEditing(null); setNotice('Notionに保存しました。' + (e.instruction.trim() ? 'AIは次の進捗レポートの回（8・14・20時）で指示を読みます。' : '') + auditWarn(j));
+      setStrategyRevision(n=>n+1); setEditing(null); setNotice('Notionに保存しました。' + (e.instruction.trim() ? 'AIは次の進捗レポートの回（8・14・20時）で指示を読みます。' : '') + auditWarn(j));
     } catch (err) { setNotice(err instanceof Error ? err.message : '保存失敗'); } finally { setBusy(null); }
   }
   async function dealNextDone(d: HubDeal) {
@@ -275,7 +279,7 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
     try {
       const j = await patch('/api/private-deals', body);
       setDeals((p) => p?.map((x) => x.id === d.id ? { ...x, ...('nextAction' in body ? { nextAction: e.nextAction } : {}), ...('due' in body ? { due: e.due || null } : {}), hiroNote: e.instruction.trim() || x.hiroNote, updatedAt: new Date().toISOString() } : x) ?? null);
-      setEditing(null); setNotice('Notionに保存しました。' + auditWarn(j));
+      setStrategyRevision(n=>n+1); setEditing(null); setNotice('Notionに保存しました。' + auditWarn(j));
     } catch (err) { setNotice(err instanceof Error ? err.message : '保存失敗'); } finally { setBusy(null); }
   }
 
@@ -359,6 +363,7 @@ export default function TaskHub({ onConnect }: { onConnect: () => void }) {
   const chip = (f: Filter, label: string, n: number, tone: string) => <button type="button" className={`th-chip ${tone}${filter === f ? ' on' : ''}`} onClick={() => setFilter(filter === f ? 'all' : f)}><strong>{n}</strong><span>{label}</span></button>;
 
   return <section className="task-hub">
+    <StrategyBoard view={strategyView} onView={v=>{setStrategyView(v);if(v==='bank'){setFilter('all');setQuery('');setCategory('all');}}} activeTasks={tasks} partial={partial} revision={strategyRevision}/>
     <div className="th-top">
       <div>
         <h2>やること・次の一手</h2><p>正本：Notion。取得時刻と実際の更新時刻を分けて表示。</p>

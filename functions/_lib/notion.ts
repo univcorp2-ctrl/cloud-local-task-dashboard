@@ -26,7 +26,7 @@ export interface PrivateTask {
   owner: string; executor: string; assignedAi: string; autonomy: string; due: string | null;
   nextAction: string; humanAction: string; whyHuman: string; executionStatus: string;
   cashDistance: string; order: number | null; completed: boolean;
-  goal?: string; doneCriteria?: string; wbsSummary?: string;
+  goal?: string; doneCriteria?: string; wbsSummary?: string; planStart?: string|null; planEnd?: string|null; estimatedHours?: number|null; executionWbs?: string;
   evidenceUrl?: string | null; freshness?: string; linkStatus?: string; lastEditedAt?: string | null;
   deadline?: string | null; plannedDue?: string | null; priorityClass?: string; blocker?: string; urgency?: string; important?: boolean; archived?: boolean;
   memo?: string; hiroNote?: string; hiroNoteAt?: string | null; parentIds?: string[];
@@ -76,6 +76,10 @@ export function toTask(page: NotionPage): PrivateTask {
     goal: titleOf(page, '目的・ゴール'),
     doneCriteria: titleOf(page, '完了条件'),
     wbsSummary: titleOf(page, 'WBSサマリー'),
+    planStart: page.properties['計画開始日']?.date?.start ?? null,
+    planEnd: page.properties['計画終了日']?.date?.start ?? null,
+    estimatedHours: typeof page.properties['見積工数h']?.number === 'number' ? page.properties['見積工数h']!.number : null,
+    executionWbs: titleOf(page, '実行WBS2027'),
     evidenceUrl: page.properties['実装正本URL']?.url ?? page.properties['元タスクリンク']?.url ?? null,
     freshness: optionOf(page, '情報鮮度') || '要確認',
     linkStatus: optionOf(page, '連携状態') || '未照合',
@@ -93,7 +97,7 @@ export function toTask(page: NotionPage): PrivateTask {
   };
 }
 
-export async function listTasks(env: NotionEnv, showCompleted: boolean): Promise<TaskListResult> {
+export async function listTasks(env: NotionEnv, showCompleted: boolean, scopeYear?: number): Promise<TaskListResult> {
   const { token, dataSourceId } = notionConfig(env);
   const pages: NotionPage[] = [];
   let cursor: string | null = null;
@@ -102,7 +106,11 @@ export async function listTasks(env: NotionEnv, showCompleted: boolean): Promise
     for (let index = 0; index < 10; index += 1) {
       const body: Record<string, unknown> = {
         page_size: 100,
-        ...(!showCompleted ? { filter: { and: [
+        ...(scopeYear !== undefined ? { filter: { or: ['計画開始日','計画終了日','期限', '期日'].map(property => ({ and: [
+            { property: 'アーカイブ', checkbox: { equals: false } },
+            { property, date: { on_or_after: `${scopeYear}-01-01` } },
+            { property, date: { before: `${scopeYear + 1}-01-01` } },
+          ] })) } } : !showCompleted ? { filter: { and: [
           { property: '完了', checkbox: { equals: false } },
           ...DONE_STATUSES.map((name) => ({ property: 'ステータス', select: { does_not_equal: name } })),
           { property: 'アーカイブ', checkbox: { equals: false } },
@@ -125,7 +133,7 @@ export async function listTasks(env: NotionEnv, showCompleted: boolean): Promise
     if (error instanceof NotionError) throw error;
     throw new NotionError('notion_unreachable', 502);
   }
-  const tasks = pages.map(toTask).filter((task) => showCompleted || !task.completed);
+  const tasks = pages.map(toTask).filter((task) => (showCompleted || !task.completed) && (scopeYear === undefined || !task.archived));
   const generatedAt = new Date().toISOString();
   const edited = tasks.map(t=>t.lastEditedAt).filter((v):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v)));
   const sourceLatestEditedAt = edited.sort((a,b)=>Date.parse(b)-Date.parse(a))[0] ?? null;
