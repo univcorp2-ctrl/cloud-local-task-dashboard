@@ -7,7 +7,7 @@
   python scripts/kanri.py undo 12 --why "…"
   python scripts/kanri.py history bank:ID
   python scripts/kanri.py asks                  画面に書かれた、AIへの指示を見る
-  python scripts/kanri.py answer 3 go|ok|wait|no --note "…" [--link https://… --name 記録]
+  python scripts/kanri.py answer 3 go ／ answer 3 ok|wait|no --run 番号 --note "…" [--link https://… --name 記録]
   python scripts/kanri.py once task:ID         確認1回だけ（APIで1項目の担当を変えて、すぐ戻す。ほかは何も送らない）
   python scripts/kanri.py try task:ID          全部の試し（once のほかに、MCPで1回、断られるはずの書き込み、鍵なしと違う鍵）
 
@@ -203,6 +203,7 @@ def main() -> int:
     q = s.add_parser("answer")
     q.add_argument("n", type=int)
     q.add_argument("st", choices=["got", "go", "ok", "wait", "no", "new"])
+    q.add_argument("--run", type=int, help="go の時に返った番号")
     q.add_argument("--note")
     q.add_argument("--link")
     q.add_argument("--name")
@@ -217,7 +218,7 @@ def main() -> int:
     elif a.c == "asks":
         code, r = call("/ask", None, k)
     elif a.c == "answer":
-        code, r = call("/ask", {"n": a.n, "st": a.st, **({"note": a.note} if a.note else {}), **({"link": {"t": a.name or "記録", "u": a.link}} if a.link else {})}, k)
+        code, r = call("/ask", {"n": a.n, "st": a.st, **({"run": a.run} if a.run else {}), **({"note": a.note} if a.note else {}), **({"link": {"t": a.name or "記録", "u": a.link}} if a.link else {})}, k)
     elif a.c == "undo":
         code, r = call("/item", {"undo": a.n, "why": a.why}, k)
     else:

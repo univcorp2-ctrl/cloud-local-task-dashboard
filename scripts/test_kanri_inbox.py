@@ -12,11 +12,21 @@ class Result(unittest.TestCase):
         self.assertEqual(r, {"st": "ok", "note": "済み", "link": {"t": "記録", "u": "https://example.com/a"}})
 
     def test_broken_answer_is_never_done(self):
-        for x in ("できました", 'KANRI_RESULT {"st":"ok"}', 'KANRI_RESULT {"st":"done","note":"a"}', "KANRI_RESULT {x}"):
+        for x in ("できました", 'KANRI_RESULT {"st":"ok"}', 'KANRI_RESULT {"st":"done","note":"a"}', "KANRI_RESULT {x}", 'KANRI_RESULT {"st":"ok","note":""}', 'KANRI_RESULT {"st":"ok","note":"済み"}\nKANRI_RESULT {"st":', 'KANRI_RESULT {"st":"ok","note":"済み"}\nやっぱり途中', 'KANRI_RESULT {"st":"ok","note":"済み","x":1}'):
             self.assertEqual(I.result(x)["st"], "no")
 
     def test_phone_and_address_are_removed(self):
         self.assertEqual(I.result('KANRI_RESULT {"st":"wait","note":"03-1234-5678 と https://a.example と <b> でよいか"}')["note"], "と と b でよいか")
+
+
+    def test_risky_orders_stop_for_him(self):
+        a = {"src": "hiro", "k": "all"}
+        for t in ("見本銀行にこの文を送って", "見積もりの額を振り込んで", "この下書きは削除して", "noteに投稿して"):
+            self.assertTrue(I.held({**a, "t": t}), t)
+        for t in ("条件を調べて一覧にして", "期限を直して"):
+            self.assertFalse(I.held({**a, "k": "bank:mihon", "t": t}), t)
+        self.assertTrue(I.held({**a, "k": "bank:mihon", "t": "返信して"}))
+        self.assertFalse(I.held({**a, "t": "見本銀行に送って", "re": "はい"}))
 
 
 if __name__ == "__main__":

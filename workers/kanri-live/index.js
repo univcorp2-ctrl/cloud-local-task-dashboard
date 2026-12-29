@@ -94,7 +94,7 @@ function asks(db, all, meta, now, keys) {
   const ev = async (r, st, note, link, by) => {
     const x = await db.prepare('INSERT INTO kanri_ask_ev (ask,st,note,link,by_,at) SELECT ?1,?2,?3,?4,?5,?6 WHERE COALESCE((SELECT MAX(n) FROM kanri_ask_ev WHERE ask=?1),0)=?7').bind(r.n, st, note, link, by, jstIso(now()), r.e).run();
     if (x.meta.changes !== 1) bad('同じ時に別の人が動かした。もう1度見る', 409);
-    return { ok: true, n: r.n, st, up: jstIso(now()) };
+    return { ok: true, n: r.n, st, up: jstIso(now()), ...(st === 'got' || st === 'go' ? { run: Number(x.meta.last_row_id) } : {}) };
   };
   return {
     async liveAsks() { return (await all(JOIN + " WHERE COALESCE(e.st,'new') NOT IN ('ok','no','x') OR a.n>(SELECT COALESCE(MAX(n),0)-40 FROM kanri_ask) ORDER BY a.n DESC LIMIT 100")).map((r) => row(r)); },
@@ -109,22 +109,22 @@ function asks(db, all, meta, now, keys) {
       keys(o, ['k', 'l', 't', 'rid']);
       if (typeof o.rid !== 'string' || !/^[a-z0-9-]{16,40}$/.test(o.rid)) bad('rid が無い', 400);
       const M = await meta(), it = typeof o.k === 'string' ? M.items.get(o.k) : null;
-      if (!it && !/^(all|(?:view|num):[A-Za-z0-9_.@-]{1,60})$/.test(o.k)) bad('どの行への指示か分からない');
+      if (!it && !(typeof o.k === 'string' && /^(all|(?:view|num|bank|prop|task|work):[A-Za-z0-9_.@-]{1,60})$/.test(o.k))) bad('どの行への指示か分からない'); // 一覧に無い行（太田さんが端末で足した行など）は、画面が付けた名前で残す
       const l = it ? '' : [...said(o.l || '全体', 200)].slice(0, 60).join('').replace(/\n/g, ' '), t = said(o.t, 600);
       const old = (await all('SELECT n,k,t FROM kanri_ask WHERE rid=?', o.rid))[0];
       if (old) return old.k === o.k && old.t === t ? { ok: true, n: old.n, st: 'new', same: true } : bad('rid が重なった', 409);
       if ((await all('SELECT count(*) c FROM kanri_ask WHERE at>?', jstIso(now() - 36e5)))[0].c >= 60) bad('1時間に60件まで。少し待つ', 429);
-      const dup = (await all(JOIN + " WHERE a.k=? AND a.t=? AND COALESCE(e.st,'new') IN ('new','re','got','go')", o.k, t))[0];
-      if (dup) return { ok: true, n: dup.n, st: dup.st, same: true };
-      const x = await db.prepare('INSERT OR IGNORE INTO kanri_ask (k,l,t,at,rid) VALUES (?,?,?,?,?)').bind(o.k, l, t, jstIso(now()), o.rid).run();
-      const n = x.meta.changes === 1 ? Number(x.meta.last_row_id) : (await all('SELECT n FROM kanri_ask WHERE rid=?', o.rid))[0].n;
-      return { ok: true, n, st: 'new', up: jstIso(now()) };
+      // 確かめると足すを1つの文でやる。同じ時に2つ届いても、動いている同じ文は1件だけ
+      const x = await db.prepare("INSERT OR IGNORE INTO kanri_ask (k,l,t,at,rid) SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS (SELECT 1 FROM kanri_ask a WHERE a.k=?1 AND a.t=?3 AND COALESCE((SELECT e.st FROM kanri_ask_ev e WHERE e.ask=a.n ORDER BY e.n DESC LIMIT 1),'new') IN ('new','re','got','go'))").bind(o.k, l, t, jstIso(now()), o.rid).run();
+      if (x.meta.changes === 1) return { ok: true, n: Number(x.meta.last_row_id), st: 'new', up: jstIso(now()) };
+      const dup = (await all(JOIN + " WHERE a.rid=? OR (a.k=? AND a.t=? AND COALESCE(e.st,'new') IN ('new','re','got','go')) ORDER BY a.n DESC LIMIT 1", o.rid, o.k, t))[0];
+      return dup ? { ok: true, n: dup.n, st: dup.st, same: true } : bad('もう一度送る', 409);
     },
     async open(by) { // AIから。空なら [] だけ。5分おきの受け取り係（kanri-inbox）が見に来た時刻だけを残し、画面に出す
       const t = now(), p = by !== 'kanri-inbox' ? { body: `{"t":${t}}` } : (await all("SELECT body FROM kanri_base WHERE id='poll'"))[0];
       if (!p || t - (Number(JSON.parse(p.body).t) || 0) > 6e4) await db.prepare("INSERT OR REPLACE INTO kanri_base (id,body) VALUES ('poll',?)").bind(JSON.stringify({ t })).run();
       const L = (await all(JOIN + " WHERE COALESCE(e.st,'new') IN ('new','re','got','go') ORDER BY a.n LIMIT 20")), M = L.length ? await meta() : null;
-      return L.map((r) => ({ ...row(r, M), turn: r.turn, ...(r.st === 'go' && t - Date.parse(r.up) > LATE ? { late: true } : {}) }));
+      return L.map((r) => ({ ...row(r, M), turn: r.turn, ...(r.st === 'got' || r.st === 'go' ? { run: r.e, by: r.by } : {}), ...((r.st === 'go' || r.st === 'got') && t - Date.parse(r.up) > LATE ? { late: true } : {}) }));
     },
     // AIが、担当がAIの行を自分で始める時（毎日の作業）。画面では「自動」と出て、太田さんの指示とは分かれる
     async start(o) {
@@ -137,11 +137,15 @@ function asks(db, all, meta, now, keys) {
     },
     async answer(o, by) {
       if (o && typeof o === 'object' && 'start' in o) return this.start(o);
-      keys(o, ['n', 'st', 'note', 'link']);
+      keys(o, ['n', 'st', 'note', 'link', 'run']);
       if (!['got', 'go', 'ok', 'wait', 'no', 'new'].includes(o.st)) bad('st は got（受け取った） go（始めた） ok（終わった） wait（太田さんの一言待ち） no（できなかった） new（ほかのAIへ返す）');
-      const M = await meta(), r = await one(o.n), late = r.st === 'go' && now() - Date.parse(r.up) > LATE;
+      const M = await meta(), r = await one(o.n), late = (r.st === 'go' || r.st === 'got') && now() - Date.parse(r.up) > LATE;
       if (!OPEN.includes(r.st)) bad('この指示は、もう動いていない', 409, { st: r.st });
-      if (o.st === 'go' && r.st === 'go' && !late) bad('ほかのAIが進めている', 409, { st: r.st });
+      // 受け取った時に返した番号（run）を持つAIだけが、続きを書ける。2時間たって引き継がれたら、前のAIの答えは入らない
+      const mine = o.run === r.e;
+      if (r.st === 'go' && (o.st === 'go' ? !late : !mine)) bad(o.st === 'go' ? 'ほかのAIが進めている' : 'run が違う。引き継がれたか、受け取っていない', 409, { st: r.st });
+      if (r.st === 'got' && o.st !== 'got' && !mine && !(late && o.st === 'go')) bad('ほかの係が受け取っている', 409, { st: r.st });
+      if ((r.st === 'new' || r.st === 're') && ['ok', 'wait', 'no'].includes(o.st)) bad('先に go で受け取る', 409, { st: r.st });
       if (o.st === 'got' && r.st !== 'new' && r.st !== 're') bad('もう受け取っている', 409, { st: r.st });
       if (o.st === 'new' && r.st !== 'go' && r.st !== 'got') bad('まだだれも受け取っていない', 409);
       const need = ['ok', 'wait', 'no'].includes(o.st), note = need || o.note ? text(o.note, 200, 'note', M.deny, true) : '';
@@ -149,12 +153,13 @@ function asks(db, all, meta, now, keys) {
     },
   };
 }
-// 画面から指示を送る時の券。/live の暗号文の中にだけ入るので、閲覧キーで開いた画面だけが読める。1日で切れる。できるのは指示を書くことだけ
+// 画面から指示を送る時の券。/live の暗号文の中にだけ入るので、閲覧キーで開いた画面だけが読める。30分で切れ、画面が自分で取り直す。できるのは指示を書くことだけ
+const TK = 18e5;
 const say = async (t, use) => crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode('kanri-say|' + t.prv)), { name: 'HMAC', hash: 'SHA-256' }, false, [use]);
-export async function ticket(t, now) { const e = String(now + 864e5); return e + '.' + b64(await crypto.subtle.sign('HMAC', await say(t, 'sign'), new TextEncoder().encode('kanri-say|' + e))); }
+export async function ticket(t, now) { const e = String(now + TK); return e + '.' + b64(await crypto.subtle.sign('HMAC', await say(t, 'sign'), new TextEncoder().encode('kanri-say|' + e))); }
 export async function good(t, tk, now) {
   const m = typeof tk === 'string' && tk.match(/^(\d{13})\.([A-Za-z0-9+/]{43}=)$/);
-  return !!m && Number(m[1]) > now && Number(m[1]) <= now + 864e5 + 6e4 && crypto.subtle.verify('HMAC', await say(t, 'verify'), bin(m[2]), new TextEncoder().encode('kanri-say|' + m[1]));
+  return !!m && Number(m[1]) > now && Number(m[1]) <= now + TK + 6e4 && crypto.subtle.verify('HMAC', await say(t, 'verify'), bin(m[2]), new TextEncoder().encode('kanri-say|' + m[1]));
 }
 
 // ---- 保存。kanri_base は版に入っている一覧（暗号のまま1行）、kanri_change は変更の記録。記録は足すだけで、消さない
@@ -262,7 +267,7 @@ async function openBase(all) {
   const data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bin(p.iv), additionalData: new TextEncoder().encode(`kanri-base-v1|${p.keyId}|${p.sha256}`) }, key, bin(p.cipher));
   if (await hex(data) !== p.sha256) throw new Error('base');
   const j = JSON.parse(new TextDecoder().decode(data));
-  const v = { fold: Number(j.fold) || 0, deny: Array.isArray(j.deny) ? j.deny : [], items: new Map([...j.items.filter((r) => KINDS.includes(r.k.split(':')[0])), ...FRAMES.map((r) => ({ ...r, goal: j.goals?.[r.k] || '' }))].map((r) => [r.k, r])) };
+  const v = { fold: Number(j.fold) || 0, deny: Array.isArray(j.deny) ? j.deny : [], items: new Map([...j.items.filter((r) => KINDS.includes(r.k.split(':')[0])), ...FRAMES.map((r) => ({ ...r, base: j.frames?.[r.k] || {}, goal: j.goals?.[r.k] || '' }))].map((r) => [r.k, r])) };
   base = { sha256: p.sha256, keyId: p.keyId, v };
   return v;
 }
@@ -288,7 +293,7 @@ export const TOOLS = [
   { name: 'kanri_set', description: '1項目だけ書き換える。f: state(me ai wt new ok no) / next(40字、taskは90字) / who(太田さん AI 相手 担当はまだ) / due(YYYY-MM-DDか空) / link({t,u}か空) / idea(こうしたほうがいい、の提案。{t,why,u}か空)。お金の数字は書けない。was に見た値を付けると、ほかの書き換えとぶつからない。', inputSchema: { type: 'object', properties: { k: { type: 'string' }, f: { type: 'string', enum: FIELDS }, v: {}, why: { type: 'string', description: '何を見て決めたか' }, was: {} }, required: ['k', 'f', 'v', 'why'], additionalProperties: false } },
   { name: 'kanri_undo', description: '書き換えを番号 n で元に戻す。', inputSchema: { type: 'object', properties: { n: { type: 'integer' }, why: { type: 'string' } }, required: ['n', 'why'], additionalProperties: false } },
   { name: 'kanri_asks', description: '太田さんが画面で書いた、AIへの指示の一覧（まだ終わっていないもの）。空なら何もしない。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'kanri_answer', description: '指示の進みを返す。st: got(受け取った) / go(始めた。先に必ずこれ) / ok(終わった) / wait(太田さんの一言待ち) / no(できなかった) / new(ほかのAIへ返す)。note は結果か聞きたいことを200字まで。送金、支払い、契約、削除、銀行への連絡、公開の投稿は、実行せず wait で聞く。', inputSchema: { type: 'object', properties: { n: { type: 'integer' }, st: { type: 'string', enum: ['got', 'go', 'ok', 'wait', 'no', 'new'] }, note: { type: 'string' }, link: { type: 'object' } }, required: ['n', 'st'], additionalProperties: false } },
+  { name: 'kanri_answer', description: '指示の進みを返す。go で始めると run（番号）が返るので、そのあとは必ず run を付ける。st: got(受け取った) / go(始めた。先に必ずこれ) / ok(終わった) / wait(太田さんの一言待ち) / no(できなかった) / new(ほかのAIへ返す)。note は結果か聞きたいことを200字まで。送金、支払い、契約、削除、銀行への連絡、公開の投稿は、実行せず wait で聞く。', inputSchema: { type: 'object', properties: { n: { type: 'integer' }, st: { type: 'string', enum: ['got', 'go', 'ok', 'wait', 'no', 'new'] }, run: { type: 'integer' }, note: { type: 'string' }, link: { type: 'object' } }, required: ['n', 'st'], additionalProperties: false } },
 ];
 const out = (o, status = 200, more = {}) => new Response(o === null ? null : JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...more } });
 const body = async (request, max) => {

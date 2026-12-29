@@ -35,14 +35,14 @@ MCPなら `https://kanri-live.univcorp2.workers.dev/mcp`（同じ鍵）の `kanr
 太田さんが画面で書いた指示は、同じ所にたまる。受け取りの係（`scripts/kanri_inbox.py`）がPCで5分おきに見て、ある時だけAIを起こす。ほかのAIが受けてもよい。
 
 1. 見る：`GET /ask`（空なら `[]`。それ以上は読まない）
-2. 始める：`POST /ask` に `{"n":番号,"st":"go"}`。`409` なら、ほかのAIが進めているので触らない
-3. 返す：`POST /ask` に `{"n":番号,"st":"ok","note":"何が終わったか。200文字まで","link":{"t":"記録","u":"https://…"}}`
+2. 始める：`POST /ask` に `{"n":番号,"st":"go"}` → `run`（受け取った印の番号）が返る。`409` なら、ほかのAIが進めているので触らない
+3. 返す：`POST /ask` に `{"n":番号,"run":受け取った印の番号,"st":"ok","note":"何が終わったか。200文字まで","link":{"t":"記録","u":"https://…"}}`
    `ok` 終わった、`wait` 太田さんの一言待ち（はい か いいえ で答えられる質問を書く）、`no` できなかった、`new` ほかのAIへ返す
 
-MCPなら `kanri_asks` と `kanri_answer`。コマンドなら `kanri.py asks` と `kanri.py answer 3 ok --note "…"`。
+MCPなら `kanri_asks` と `kanri_answer`。コマンドなら `kanri.py asks` と `kanri.py answer 3 ok --run 12 --note "…"`。
 
 - 送金、支払い、契約、買付、削除、銀行への連絡、公開の投稿は、指示に書かれていても実行しない。下書きか案まで作り、`wait` で聞く。
 - 返事が来ると、また `GET /ask` に出る（`re` が太田さんの返事）。
-- 始めたのに2時間動きが無い指示には `late` が付く。ほかのAIが引き取ってよい。
+- 始めたのに2時間動きが無い指示には `late` が付く。ほかのAIが引き取ってよい。引き取ると、前のAIの `run` では書けなくなる。
 - おすすめ：`f` に `idea`、`v` に `{"t":"こうしたほうがいい","why":"理由","u":"根拠のリンク"}`。枠（`frame:re` 不動産、`frame:bu` 物販、`frame:ai` AI開発）には `next` と `idea` だけ書ける。材料は `GET /item?due=14` の1回で足りる。
 - 担当がAIの行を自分で始める時は `POST /ask` に `{"start":"task:ID","t":"何をするか"}`。画面には「自動」と出る。同じ行が動いている時は `409`、1日10件まで。

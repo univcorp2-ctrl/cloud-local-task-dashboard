@@ -144,7 +144,8 @@ describe('AIへの指示', () => {
   const PG = { Authorization: '', Origin: PAGE_ORIGIN }, rid = () => crypto.randomUUID();
   const live = async () => open((await call('GET', '/live', undefined, PG)).j);
   const say = async (o, tk, h = PG) => call('POST', '/say', { tk: tk ?? (await live()).tk, ...o }, h);
-  const ans = (o) => call('POST', '/ask', o);
+  let run; const ans = async (o) => { const x = await call('POST', '/ask', { ...(o.run === undefined && run && o.n ? { run } : {}), ...o }); if (x.j?.run) run = x.j.run; return x; };
+  beforeEach(() => { run = undefined; });
   const cnt = () => db.prepare('SELECT count(*) c FROM kanri_ask').get().c;
   it('書く、受け取る、進める、聞く、返事、終わるまでが、画面に戻る', async () => {
     const s = await say({ k: 'bank:mihon', t: '見本の書類を\nそろえて', rid: rid() });
@@ -165,7 +166,7 @@ describe('AIへの指示', () => {
   });
   it('券が無い、違う、切れた、直した、では書けない', async () => {
     const { tk } = await live(), [e, m] = tk.split('.'), o = { k: 'all', t: '見本', rid: rid() };
-    for (const t of ['', 'x', undefined === 1, (Number(e) - 2 * 864e5) + '.' + m, (Number(e) + 1) + '.' + m, e + '.' + 'A'.repeat(43) + '=', KEY]) expect((await say(o, t)).s).toBe(401);
+    for (const t of ['', 'x', undefined === 1, (Number(e) - 36e5) + '.' + m, (Number(e) + 1) + '.' + m, e + '.' + 'A'.repeat(43) + '=', KEY]) expect((await say(o, t)).s).toBe(401);
     expect(cnt()).toBe(0); expect((await say(o, tk)).s).toBe(200);
   });
   it('ほかのサイトからは書けず、券で行の書き換えや一覧の読み取りはできない', async () => {
@@ -185,19 +186,21 @@ describe('AIへの指示', () => {
     await say({ k: 'all', l: '全体', t: '見本', rid: rid() }); expect((await say({ n: 1, x: true })).s).toBe(200);
     expect((await call('GET', '/ask')).j).toEqual([]); expect((await ans({ n: 1, st: 'go' })).s).toBe(409); expect((await say({ n: 1, re: 'あ' })).s).toBe(409);
   });
-  it.each([[{ k: 'bank:nai', t: 'a' }, 422], [{ k: 'all', t: '' }, 422], [{ k: 'all', t: 'あ'.repeat(601) }, 422], [{ k: 'all', t: 'a\u202eb' }, 422], [{ k: 'all', t: 'a', x1: 1 }, 422], [{ k: 'all', t: 5 }, 422], [{ n: 9, x: true }, 404], [{ n: 'a', re: 'b' }, 404]])('形の違う指示は断る %#', async (o, st) => { expect((await say({ ...o, ...('k' in o ? { rid: rid() } : {}) })).s).toBe(st); expect(cnt()).toBe(0); });
+  it.each([[{ k: 'zzz:nai', t: 'a' }, 422], [{ k: 5, t: 'a' }, 422], [{ k: 'bank:<b>', t: 'a' }, 422], [{ k: 'all', t: '' }, 422], [{ k: 'all', t: 'あ'.repeat(601) }, 422], [{ k: 'all', t: 'a\u202eb' }, 422], [{ k: 'all', t: 'a', x1: 1 }, 422], [{ k: 'all', t: 5 }, 422], [{ n: 9, x: true }, 404], [{ n: 'a', re: 'b' }, 404]])('形の違う指示は断る %#', async (o, st) => { expect((await say({ ...o, ...('k' in o ? { rid: rid() } : {}) })).s).toBe(st); expect(cnt()).toBe(0); });
   it('画面の場所と数字への指示は、名前を付けて残る', async () => { expect((await say({ k: 'num:cash.2027-01', l: '1月の現金', t: '見本', rid: rid() })).s).toBe(200); expect((await call('GET', '/ask')).j[0].l).toBe('1月の現金'); });
   it('1時間に60件を超えると止まる', async () => { for (let i = 0; i < 60; i++) db.prepare('INSERT INTO kanri_ask (k,l,t,at,rid) VALUES (?,?,?,?,?)').run('all', '', 't' + i, new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 19) + '+09:00', 'r' + i); expect((await say({ k: 'all', t: '見本', rid: rid() })).s).toBe(429); });
   it('2つのAIが同時に受け取っても、片方だけが通る', async () => { await say({ k: 'all', t: '見本', rid: rid() }); const r = await Promise.all([ans({ n: 1, st: 'go' }), ans({ n: 1, st: 'go' })]); expect(r.map((x) => x.s).sort()).toEqual([200, 409]); });
-  it('2時間動きが無い指示は、ほかのAIが引き取れる', async () => { await say({ k: 'all', t: '見本', rid: rid() }); await ans({ n: 1, st: 'go' }); db.prepare("UPDATE kanri_ask_ev SET at='2026-01-01T00:00:00+09:00'").run(); expect((await call('GET', '/ask')).j[0].late).toBe(true); expect((await ans({ n: 1, st: 'go' })).s).toBe(200); });
-  it.each([['ok', ''], ['wait', undefined], ['ok', 'あ'.repeat(201)], ['ok', '<b>'], ['ok', 'https://example.com'], ['ok', '03-1234-5678'], ['ok', 'ひみつの語'], ['zz', 'a']])('結果の文も形を確かめる %s %#', async (st, note) => { await say({ k: 'all', t: '見本', rid: rid() }); expect((await ans({ n: 1, st, note })).s).toBe(422); });
+  it('2時間動きが無い指示は、ほかのAIが引き取れる', async () => { await say({ k: 'all', t: '見本', rid: rid() }); await ans({ n: 1, st: 'go' }); db.prepare("UPDATE kanri_ask_ev SET at='2026-01-01T00:00:00+09:00'").run(); expect((await call('GET', '/ask')).j[0].late).toBe(true); const old = run; expect((await ans({ n: 1, st: 'go' })).s).toBe(200); expect((await ans({ n: 1, st: 'ok', note: '前のAIの答え', run: old })).s).toBe(409); expect((await ans({ n: 1, st: 'ok', note: '引き継いだAIの答え' })).s).toBe(200); });
+  it('受け取っていないAIは、終わったと書けない。係が受け取った分は、ほかのAIが横から始められない', async () => { await say({ k: 'all', t: '見本', rid: rid() }); expect((await ans({ n: 1, st: 'ok', note: '済み' })).s).toBe(409); await ans({ n: 1, st: 'got' }); const mine = run; expect((await ans({ n: 1, st: 'go', run: 0 })).s).toBe(409); expect((await ans({ n: 1, st: 'go', run: mine })).s).toBe(200); });
+  it('同じ文が同じ時に2つ届いても、1件だけ', async () => { const { tk } = await live(); const r = await Promise.all([say({ k: 'all', t: '同じ', rid: rid() }, tk), say({ k: 'all', t: '同じ', rid: rid() }, tk), say({ k: 'all', t: '同じ', rid: rid() }, tk)]); expect(r.map((x) => x.j.n)).toEqual([1, 1, 1]); expect(cnt()).toBe(1); });
+  it.each([['ok', ''], ['wait', undefined], ['ok', 'あ'.repeat(201)], ['ok', '<b>'], ['ok', 'https://example.com'], ['ok', '03-1234-5678'], ['ok', 'ひみつの語'], ['zz', 'a']])('結果の文も形を確かめる %s %#', async (st, note) => { await say({ k: 'all', t: '見本', rid: rid() }); await ans({ n: 1, st: 'go' }); expect((await ans({ n: 1, st, note })).s).toBe(422); });
   it('AIが自分で始めた作業は、太田さんの指示と分かれ、同じ行では重ならず、1日10件まで', async () => {
     expect((await ans({ start: 'task:t1', t: '次の一手を進める' })).j).toMatchObject({ ok: true, n: 1 }); expect((await ans({ start: 'task:t1', t: '次の一手を進める' })).s).toBe(409); expect((await ans({ start: 'all', t: 'a' })).s).toBe(404);
     await say({ k: 'all', t: '見本', rid: rid() }); expect((await live()).asks.map((x) => x.src)).toEqual(['hiro', 'ai']); expect((await say({ start: 'task:t1', t: 'a' })).s).toBeGreaterThan(400);
     for (let i = 0; i < 9; i++) db.prepare("INSERT INTO kanri_ask (k,l,t,at,rid,src) VALUES ('all','','t',?,?,'ai')").run(new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 19) + '+09:00', 'q' + i);
     expect((await ans({ start: 'bank:mihon', t: 'a' })).s).toBe(429);
   });
-  it('MCPでも同じ', async () => { await say({ k: 'all', t: '見本', rid: rid() }); expect((await mcp('kanri_asks', {})).o[0].n).toBe(1); await mcp('kanri_answer', { n: 1, st: 'go' }); expect((await mcp('kanri_answer', { n: 1, st: 'ok', note: '済み' })).o.ok).toBe(true); expect((await mcp('kanri_answer', { n: 1, st: 'ok', note: '済み' })).e).toBe(true); });
+  it('MCPでも同じ', async () => { await say({ k: 'all', t: '見本', rid: rid() }); expect((await mcp('kanri_asks', {})).o[0].n).toBe(1); const g = (await mcp('kanri_answer', { n: 1, st: 'go' })).o; expect((await mcp('kanri_answer', { n: 1, st: 'ok', note: '済み' })).e).toBe(true); expect((await mcp('kanri_answer', { n: 1, st: 'ok', run: g.run, note: '済み' })).o.ok).toBe(true); expect((await mcp('kanri_answer', { n: 1, st: 'ok', note: '済み' })).e).toBe(true); });
 });
 
 describe('おすすめと枠', () => {
