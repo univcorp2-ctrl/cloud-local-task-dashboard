@@ -14,15 +14,16 @@ const jstIso = (now) => new Date(now + 9 * 36e5).toISOString().slice(0, 19) + '+
 export const FIELDS = ['state', 'next', 'who', 'due', 'link'];
 const KINDS = ['bank', 'prop', 'task', 'work'];
 const STATES = ['me', 'ai', 'wt', 'new', 'ok', 'no'], WHO = ['太田さん', 'AI', '相手', '担当はまだ'];
+const MONEY = /(?:[0-9.,\s〇一二三四五六七八九十百千数]|[()[\]・~〜-])*[0-9〇一二三四五六七八九十百千数](?:[0-9.,\s〇一二三四五六七八九十百千数]|[()[\]・~〜-])*(?:億|兆|万|萬|円|圓|割|%|‰|パーセント|ドル|ユーロ|元|usd|jpy|yen|percent)|[¥$€£]\s*[0-9]/i;
 export function text(v, max, name, deny = []) {
   if (typeof v !== 'string') bad(`${name} は文字で書く`);
   const s = v.normalize('NFC').trim(), w = s.normalize('NFKC');
   if (!s) bad(`${name} が空`);
   if ([...s].length > max) bad(`${name} は${max}文字まで`);
-  if (/[<>{}`\\\p{Cc}\p{Cf}\u2028\u2029]/u.test(s) || /[<>{}`\\]/.test(w)) bad(`${name} に使えない記号がある`);
+  if (/[<>{}`"\\\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/u.test(s) || /[<>{}`\\]/.test(w)) bad(`${name} に使えない記号がある`);
   if (/https?:|www\.|@|javascript:/i.test(w)) bad(`${name} にリンクやアドレスは書けない。リンクは link に書く`);
   if (/0\d{1,4}[-‐−–ー ]?\d{2,4}[-‐−–ー ]?\d{3,4}/.test(w)) bad(`${name} に電話番号らしい数字がある`);
-  if (/[0-9〇一二三四五六七八九十百千][0-9,.\s〇一二三四五六七八九十百千]*(?:億|万|円|%|パーセント)|[¥$]\s*\d/.test(w)) bad(`${name} にお金や率の数字は書けない`);
+  if (MONEY.test(w)) bad(`${name} にお金や率の数字は書けない`);
   for (const d of deny) if (d && w.toLowerCase().includes(String(d).normalize('NFKC').toLowerCase())) bad(`${name} に書けない語がある`);
   return s;
 }
@@ -42,7 +43,7 @@ export function link(v, deny = []) {
   let u; try { u = new URL(v.u); } catch { bad('link が読めない'); }
   if (u.protocol !== 'https:' || u.username || u.password || !u.hostname.includes('.')) bad('link は https だけ');
   let plain = v.u; try { plain = decodeURIComponent(v.u); } catch { /* 読めない%はそのまま */ }
-  if (/[<>"'`\\\p{Cc}]/u.test(plain) || deny.some((d) => d && plain.normalize('NFKC').toLowerCase().includes(String(d).normalize('NFKC').toLowerCase()))) bad('link に書けない語か記号がある');
+  if (/[<>"'`\\\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(plain) || MONEY.test(plain.normalize('NFKC')) || deny.some((d) => d && plain.normalize('NFKC').toLowerCase().includes(String(d).normalize('NFKC').toLowerCase()))) bad('link に書けない語か記号がある');
   return { t, u: v.u };
 }
 export function check(k, f, v, { now, deny }) {
