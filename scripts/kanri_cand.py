@@ -44,6 +44,7 @@ def rows(d: dict):
     seen, n = {}, {"secret": 0, "gone": 0, "nolink": 0}
     for tab in ("overall", "A", "B", "C"):
         for i, r in enumerate(d["tabs"].get(tab) or [], 1):
+            i = r.get("rank") if d.get("filter_note") else i  # 先に選んである入力では、並びの番号は元の順位ではない
             if r.get("id") in seen:
                 s = seen[r["id"]]
                 s["rk"][tab] = i
@@ -58,10 +59,12 @@ def rows(d: dict):
         u = r.get("evidence_link") or ""
         if r.get("pref") not in KANTO:
             continue
-        if r.get("is_confidential") is not False or CLOSED.match(u):  # 印が無い、読めない時も出さない
+        if r.get("is_confidential") is not False:  # 印が無い、読めない時も出さない
             n["secret"] += 1
         elif r.get("status") == "removed":
             n["gone"] += 1
+        elif CLOSED.match(u):
+            n["secret"] += 1
         elif not LINK.fullmatch(u) or len(u) > 400:
             n["nolink"] += 1
         elif isinstance(r.get("price"), (int, float)) and r["price"] > 0:
@@ -69,14 +72,14 @@ def rows(d: dict):
             if key not in same:
                 same.add(key)
                 out.append(r)
-    big = 10 ** 6
-    order = lambda r: (r["rk"].get("overall", big), -(r.get("overall") or 0))
-    return [r for r in sorted(out, key=order) if r.get("type") == "house" and "overall" in r["rk"]], sorted([r for r in out if r.get("type") != "house"], key=order), n
+    big = 10 ** 6  # 点数の高い順
+    order = lambda r: (-(r.get("overall") or 0), r["rk"].get("overall") or big)
+    return [r for r in sorted(out, key=order) if r.get("type") == "house"], sorted([r for r in out if r.get("type") != "house"], key=order), n
 
 
 def name(r) -> str:
     s = unicodedata.normalize("NFKC", str(r.get("title") or ""))
-    s = re.sub(r"^健美家[-|]|[|]?(?:健美家)?\d{6,}\w*$|[-|]\d[\d,.]*万円?|[|]戸建(?=$|[|])|[<>`\"\\]", "", s).strip(" -|_")
+    s = re.sub(r"^健美家[-|]|(?<=.{4})[|].*$|-?\d{7,}\w*$|[-|]\d[\d,.]*万円?|[<>`\"\\]", "", s).strip(" -|_")
     s = re.sub(r"^(?:%s)(?=.{4})" % "|".join(KANTO), "", s)
     return s[:44] or "名前なし"
 
@@ -185,7 +188,7 @@ def build(d: dict, get=None, wait=1.0, now=None) -> dict:
                         "b": int(r["build_year"]) if isinstance(r.get("build_year"), (int, float)) else None, "d": ds, "w": w[0] if w else "", "u": r["evidence_link"]})
             k += c != "x"
     rank = {"ok": 0, "no": 1, "x": 2}
-    out.sort(key=lambda x: (x["g"] != "h", rank[x["c"]], x["r"] or 10 ** 6))
+    out.sort(key=lambda x: (x["g"] != "h", rank[x["c"]], -(x["o"] or 0)))
     at = datetime.datetime.fromisoformat(d["run_at"]).astimezone(JST).isoformat(timespec="seconds")
     return {"at": at, "ck": (now or datetime.datetime.now(JST)).isoformat(timespec="seconds"), "scan": int(d.get("scan") or 0), "off": n, "rows": out}
 
