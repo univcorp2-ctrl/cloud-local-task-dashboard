@@ -34,13 +34,15 @@ export function day(v, now) {
   if (v < jstDay(now)) bad('due に過ぎた日は書けない');
   return v;
 }
-export function link(v, deny) {
+export function link(v, deny = []) {
   if (v === '') return '';
   if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).some((x) => x !== 't' && x !== 'u')) bad('link は {"t":"名前","u":"https://…"} か、空');
   const t = text(v.t, 30, 'link の名前', deny);
   if (typeof v.u !== 'string' || v.u.length > 400 || !/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:[/?#][^\s"'<>\\`\p{Cc}\p{Cf}]*)?$/iu.test(v.u)) bad('link は https だけ。400文字まで');
   let u; try { u = new URL(v.u); } catch { bad('link が読めない'); }
   if (u.protocol !== 'https:' || u.username || u.password || !u.hostname.includes('.')) bad('link は https だけ');
+  let plain = v.u; try { plain = decodeURIComponent(v.u); } catch { /* 読めない%はそのまま */ }
+  if (/[<>"'`\\\p{Cc}]/u.test(plain) || deny.some((d) => d && plain.normalize('NFKC').toLowerCase().includes(String(d).normalize('NFKC').toLowerCase()))) bad('link に書けない語か記号がある');
   return { t, u: v.u };
 }
 export function check(k, f, v, { now, deny }) {
@@ -67,7 +69,7 @@ export function store(db, now = () => Date.now()) {
     const r = await db.prepare('INSERT INTO kanri_change (k,f,old,new,by_,at,why,undo_of) SELECT ?1,?2,?3,?4,?5,?6,?7,?8 WHERE COALESCE((SELECT MAX(n) FROM kanri_change WHERE k=?1 AND f=?2),0)=?9')
       .bind(c.k, c.f, JSON.stringify(c.old), JSON.stringify(c.new), c.by, jstIso(now()), c.why, c.undo ?? null, prev).run();
     if (r.meta.changes !== 1) bad('同じ時に別の書き換えがあった。いまの値を見てやり直す', 409);
-    return (await last(c.k, c.f)).n;
+    return Number(r.meta.last_row_id);
   };
   const keys = (o, ok) => { if (!o || typeof o !== 'object' || Array.isArray(o)) bad('中身が無い', 400); const x = Object.keys(o).filter((q) => !ok.includes(q)); if (x.length) bad('知らない項目がある。使えるのは ' + ok.join(' ')); };
   return {
@@ -87,7 +89,8 @@ export function store(db, now = () => Date.now()) {
     async set(o, by) {
       keys(o, ['k', 'f', 'v', 'why', 'was']);
       const { fold, deny } = await meta(), row = await item(o.k), v = check(o.k, o.f, o.v, { now: now(), deny }), why = text(o.why, 120, 'why', deny);
-      const was = (await view(row, fold))[o.f], l = await last(o.k, o.f);
+      // 番号を先に読む。このあと別の書き換えが入れば、足す時に番号が合わず409になる
+      const l = await last(o.k, o.f), was = (await view(row, fold))[o.f];
       if (o.was !== undefined && JSON.stringify(o.was) !== JSON.stringify(was)) bad('いまの値が was と違う', 409, { now: was });
       if (JSON.stringify(was) === JSON.stringify(v)) return { ok: true, n: null, same: true };
       return { ok: true, n: await add({ k: o.k, f: o.f, old: was, new: v, by, why }, l?.n || 0), k: o.k, f: o.f, was, now: v };
@@ -114,7 +117,9 @@ const b64 = (b) => { let s = ''; for (const x of new Uint8Array(b)) s += String.
 const bin = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const hex = async (b) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map((x) => x.toString(16).padStart(2, '0')).join('');
 export async function seal(value, pub = PUBLIC_KEY, keyId = KEY_ID) {
-  const enc = new TextEncoder(), data = enc.encode(JSON.stringify(value)), sha256 = await hex(data), iv = crypto.getRandomValues(new Uint8Array(12));
+  // 乱数を混ぜ、長さを4KBごとにそろえる。sha256や長さから、中身を言い当てられないようにする
+  const enc = new TextEncoder(), salt = b64(crypto.getRandomValues(new Uint8Array(24))), size = enc.encode(JSON.stringify({ ...value, salt, pad: '' })).length;
+  const data = enc.encode(JSON.stringify({ ...value, salt, pad: ' '.repeat((4096 - (size % 4096)) % 4096) })), sha256 = await hex(data), iv = crypto.getRandomValues(new Uint8Array(12));
   const rsa = await crypto.subtle.importKey('spki', bin(pub), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);
   const raw = crypto.getRandomValues(new Uint8Array(32)), key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
   const wrappedKey = b64(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, rsa, raw));
@@ -130,7 +135,7 @@ export async function allowed(request, ask = fetch, now = Date.now()) {
   if (!m) return 401;
   const h = await hex(new TextEncoder().encode(m[1]));
   if ((seen.get(h) || 0) > now) return 200;
-  let r; try { r = await ask(TCC, { method: 'POST', headers: { Authorization: 'Bearer ' + m[1], 'Content-Type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}', redirect: 'error' }); } catch { return 503; }
+  let r; try { r = await ask(TCC, { method: 'POST', headers: { Authorization: 'Bearer ' + m[1], 'Content-Type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}', redirect: 'manual' }); } catch { return 503; }
   if (r.status === 401 || r.status === 403) return 403;
   const j = r.status === 200 ? await r.json().catch(() => null) : null;
   if (!j || j.id !== 1 || j.error || !('result' in j)) return 503;

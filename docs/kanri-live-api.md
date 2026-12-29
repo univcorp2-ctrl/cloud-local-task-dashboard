@@ -1,7 +1,7 @@
 # 管理会計ページを1項目ずつ書き換えるAPIとMCP（仕様 v1）
 
 目的：`https://investment-plan-2027-2031.pages.dev/kanri/` の状態・次の一手・担当・期限・リンクを、ページを公開し直さずに1項目だけ変える。
-置き場：Cloudflare Worker `kanri-live`（`workers/kanri-live/`）と、専用のD1 `kanri-live`。タスクコントロールセンターの本体とは分けてあるので、こちらを直しても本体は変わらない。鍵だけを共用する。
+置き場：Cloudflare Worker `kanri-live`（`workers/kanri-live/`、https://kanri-live.univcorp2.workers.dev ）と、D1 `hiro-data` の表2つ（`kanri_item` と `kanri_change`）。タスクコントロールセンターの本体とは分けてあるので、こちらを直しても本体は変わらない。鍵だけを共用する。
 /kanri/ 側（読み込みと画面）は別の置き場にあり、このリポジトリには無い。
 
 ## 守ること
@@ -11,7 +11,7 @@
 4. ログ、エラー文、PR、Slackに、鍵と項目の中身を書かない。試験データは作り話にする（このリポジトリは公開）。
 5. 有料の設定を足さない。定期実行を足さない。今あるAPIとMCPの動きを変えない。
 
-## 保存（D1 `kanri-live`、`workers/kanri-live/schema.sql`）
+## 保存（D1 `hiro-data`、`workers/kanri-live/schema.sql`）
 ```sql
 CREATE TABLE IF NOT EXISTS kanri_item (k TEXT PRIMARY KEY, label TEXT NOT NULL, base TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS kanri_change (n INTEGER PRIMARY KEY AUTOINCREMENT, k TEXT NOT NULL, f TEXT NOT NULL, old TEXT NOT NULL, new TEXT NOT NULL, by_ TEXT NOT NULL, at TEXT NOT NULL, why TEXT NOT NULL, undo_of INTEGER);
@@ -35,7 +35,7 @@ CREATE INDEX IF NOT EXISTS kanri_change_kf ON kanri_change (k, f, n);
 
 ## 口
 ### `GET /live`（鍵なし、暗号文だけ）
-平文 `{"n":最後の番号,"items":[{"k","f","v","n","at"}…]}`（`fold` より新しい、項目ごとの最後の1つだけ。why と by は入れない）を、呼ばれるたびに暗号にして返す。
+平文 `{"n":最後の番号,"items":[{"k","f","v","n","at"}…]}`（`fold` より新しい、項目ごとの最後の1つだけ。why と by は入れない。乱数を混ぜ、長さを4KBごとにそろえるので、sha256や長さから中身を言い当てられない）を、呼ばれるたびに暗号にして返す。
 ```
 {schema:"kanri-live-v1", keyId, sha256:平文のSHA-256(hex), wrappedKey, iv, cipher}   … どれもbase64
 ```
