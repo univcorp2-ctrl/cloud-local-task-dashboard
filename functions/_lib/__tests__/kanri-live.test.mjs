@@ -189,6 +189,11 @@ describe('AIへの指示', () => {
     expect((await say({ n: 1, re: 'はい', e })).s).toBe(409); expect((await say({ n: 1, x: true, e })).s).toBe(409); expect((await live()).asks[0].st).toBe('wait');
     expect((await call('POST', '/say', { tk: (await live()).tk, n: 1, re: 'はい' }, PG)).s).toBe(409);
   });
+  it('形の違うリンクが付いた結果は、受け取らない', async () => {
+    await say({ k: 'all', t: '見本', rid: rid() }); await ans({ n: 1, st: 'go' });
+    for (const l of [false, '', null, 0, 'https://example.com', {}, { u: 'https://example.com/a' }, { t: '', u: 'https://example.com/a' }, { t: '記録' }]) expect((await ans({ n: 1, st: 'ok', note: '済み', link: l })).s).toBe(422);
+    expect((await ans({ n: 1, st: 'ok', note: '済み', link: { t: '記録', u: 'https://example.com/a' } })).s).toBe(200);
+  });
   it('取り消した指示は、AIに渡らず、返事もできない', async () => {
     await say({ k: 'all', l: '全体', t: '見本', rid: rid() }); expect((await say({ n: 1, x: true })).s).toBe(200);
     expect((await call('GET', '/ask')).j).toEqual([]); expect((await ans({ n: 1, st: 'go' })).s).toBe(409); expect((await say({ n: 1, re: 'あ' })).s).toBe(409);

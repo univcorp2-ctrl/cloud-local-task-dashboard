@@ -1,5 +1,7 @@
+import os
 import pathlib
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -14,6 +16,23 @@ class Result(unittest.TestCase):
     def test_broken_answer_is_never_done(self):
         for x in ("できました", 'KANRI_RESULT {"st":"ok"}', 'KANRI_RESULT {"st":"done","note":"a"}', "KANRI_RESULT {x}", 'KANRI_RESULT {"st":"ok","note":""}', 'KANRI_RESULT {"st":"ok","note":"済み"}\nKANRI_RESULT {"st":', 'KANRI_RESULT {"st":"ok","note":"済み"}\nやっぱり途中', 'KANRI_RESULT {"st":"ok","note":"済み","x":1}'):
             self.assertEqual(I.result(x)["st"], "no")
+
+    def test_bad_link_is_never_done(self):
+        for u in ('false', '""', 'null', '{}', '{"u":"https://example.com/a"}', '{"t":"","u":"https://example.com/a"}', '{"t":1,"u":"https://example.com/a"}', '{"t":"記録"}', '{"t":"記録","u":"C:/a"}', '{"t":"記録","u":"https://example.com/a","x":1}'):
+            r = I.result('KANRI_RESULT {"st":"ok","note":"済み","link":' + u + '}')
+            self.assertEqual((r["st"], "link" in r), ("no", False), u)
+            self.assertIn("済み", r["note"])
+
+    def test_only_one_runs(self):
+        with tempfile.TemporaryDirectory() as d:
+            old, I.HOME = I.HOME, pathlib.Path(d)
+            try:
+                self.assertTrue(I.alone())
+                self.assertFalse(I.alone())
+                os.utime(I.HOME / "inbox.lock", (1, 1))
+                self.assertTrue(I.alone())
+            finally:
+                I.HOME = old
 
     def test_phone_and_address_are_removed(self):
         self.assertEqual(I.result('KANRI_RESULT {"st":"wait","note":"03-1234-5678 と https://a.example と <b> でよいか"}')["note"], "と と b でよいか")

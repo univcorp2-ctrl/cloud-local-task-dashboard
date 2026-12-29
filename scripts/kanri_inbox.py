@@ -14,6 +14,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import kanri
@@ -152,9 +153,10 @@ def result(text: str) -> dict:
     if "link" not in o:
         return {"st": o["st"], "note": note}
     u = o["link"]
-    if not isinstance(u, dict) or set(u) - {"t", "u"} or not isinstance(u.get("t", ""), str) or not re.fullmatch(r"https://\S{4,490}", str(u.get("u"))):
+    if not isinstance(u, dict) or set(u) != {"t", "u"} or not all(isinstance(x, str) for x in u.values()) or not re.fullmatch(r"https://\S{4,490}", u["u"]):
         return unsure(o["st"], note)
-    return {"st": o["st"], "note": note, "link": {"t": (NG.sub("", u.get("t") or "").strip() or "記録")[:30], "u": u["u"]}}
+    name = " ".join(NG.sub("", u["t"]).split())[:30]
+    return {"st": o["st"], "note": note, "link": {"t": name, "u": u["u"]}} if name else unsure(o["st"], note)
 
 
 def unsure(st: str, note: str) -> dict:
@@ -279,7 +281,39 @@ def work(k: str) -> bool:
     return False  # 受け取りは、次の5分で
 
 
+def alone() -> bool:
+    """同じPCで2つ同時に動かない。止まったまま残った印は、10分で外す"""
+    HOME.mkdir(parents=True, exist_ok=True)
+    p = HOME / "inbox.lock"
+    for _ in range(2):
+        try:
+            os.close(os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            return True
+        except FileExistsError:
+            try:
+                if time.time() - p.stat().st_mtime < 600:
+                    return False
+                p.unlink(missing_ok=True)
+            except FileNotFoundError:
+                pass
+    return False
+
+
 def main() -> int:
+    for _ in range(12):  # おすすめと作業の回は、5分おきの回が終わるのを少し待つ
+        if alone():
+            break
+        time.sleep(5)
+    else:
+        log("ほかの回が動いている")
+        return 0
+    try:
+        return turn()
+    finally:
+        (HOME / "inbox.lock").unlink(missing_ok=True)
+
+
+def turn() -> int:
     os.environ["TCC_AGENT_NAME"] = "kanri-inbox"
     if not QUEUE.is_dir():
         log("AIの列が無い")  # 列が無いのに見に行くと、画面に「受け取れる」と出てしまう

@@ -150,7 +150,7 @@ function asks(db, all, meta, now, keys) {
       if (o.st === 'got' && r.st !== 'new' && r.st !== 're') bad('もう受け取っている', 409, { st: r.st });
       if (o.st === 'new' && r.st !== 'go' && r.st !== 'got') bad('まだだれも受け取っていない', 409);
       const need = ['ok', 'wait', 'no'].includes(o.st), note = need || o.note ? text(o.note, 200, 'note', M.deny, true) : '';
-      return ev(r, o.st, note, o.link ? JSON.stringify(link(o.link, M.deny)) : null, by);
+      return ev(r, o.st, note, 'link' in o ? JSON.stringify(link(o.link || 0, M.deny)) : null, by);
     },
   };
 }
