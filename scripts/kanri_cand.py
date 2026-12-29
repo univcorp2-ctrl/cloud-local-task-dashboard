@@ -165,8 +165,9 @@ def seen_of(path) -> dict:
         if st == "closed":
             out[r["u"]] = ("gone", None, [], "", None)
         elif st == "open" and type(p) in (int, float) and p > 0:
-            w = (["土地は借地"] if r.get("right") == "借地" else []) + (["再建築不可の字がある"] if r.get("rebuild") == "不可" else [])
-            out[r["u"]] = ("ok", float(p), w, "", None)
+            w = (["土地は借地"] if r.get("right") == "借地" else []) + (["再建築不可"] if r.get("rebuild") == "不可" else [])
+            y, b = r.get("yield"), re.match(r"(?:19|20)\d\d", str(r.get("built") or ""))
+            out[r["u"]] = ("ok", float(p), w, re.sub(r"[<>`\"\\]|[(（].*$", "", str(r.get("station") or "")).strip()[:44], float(y) if type(y) in (int, float) and y > 0 else None, int(b[0]) if b else None)
     return out
 
 
@@ -183,7 +184,7 @@ def build(d: dict, get=None, wait=1.0, now=None, seen=None) -> dict:
             if k >= top:
                 break
             s = (seen or {}).get(r["evidence_link"])
-            st, p, w, ac, yy = s or look(r["evidence_link"], get)
+            st, p, w, ac, yy, *by = s or look(r["evidence_link"], get)
             if not s:
                 time.sleep(wait)
             if st == "gone":
@@ -208,7 +209,7 @@ def build(d: dict, get=None, wait=1.0, now=None, seen=None) -> dict:
                 w = ["元データに、情報が古いという印がある"]
             out.append({"i": re.sub(r"[^a-z0-9]", "", str(r["id"]).lower())[:20], "g": g, "c": c, "n": name(r), "a": place(r), "s": (ac if ok else "") or station(r), "p": num(p if ok else r["price"], 0), "y": y,
                         "o": num(r.get("overall"), 1), "r": r["rk"].get("overall"), "A": num(r.get("score_A"), 0), "B": num(r.get("score_B"), 0), "C": num(r.get("score_C"), 0),
-                        "b": int(r["build_year"]) if isinstance(r.get("build_year"), (int, float)) else None, "d": ds, "w": w[0] if w else "", "u": r["evidence_link"]})
+                        "b": by[0] if by and by[0] else int(r["build_year"]) if isinstance(r.get("build_year"), (int, float)) else None, "d": ds, "w": w[0] if w else "", "u": r["evidence_link"]})
             k += c != "x"
     rank = {"ok": 0, "no": 1, "x": 2}
     out.sort(key=lambda x: (x["g"] != "h", rank[x["c"]], -(x["o"] or 0)))

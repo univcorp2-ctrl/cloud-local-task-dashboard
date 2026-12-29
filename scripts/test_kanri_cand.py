@@ -56,13 +56,14 @@ class T(unittest.TestCase):
     def test_seen(self):
         now = K.datetime.datetime.now(K.JST)
         A, OLD = now.isoformat(timespec="seconds"), (now - K.datetime.timedelta(days=3)).isoformat(timespec="seconds")
-        S = [{"state": "closed", "price": None, "at": OLD}, {"state": "open", "price": 11002, "at": A}, {"state": "open", "price": 1003, "right": "所有権", "at": A}, {"state": "open", "price": 1004, "right": "借地", "at": A}, {"state": "unreadable", "price": None, "at": A}, {"state": "open", "price": 1006, "at": OLD}, {"state": "open", "price": True, "at": A}]
+        S = [{"state": "closed", "price": None, "at": OLD}, {"state": "open", "price": 11002, "at": A}, {"state": "open", "price": 1003, "right": "所有権", "at": A, "yield": 8.5, "station": "見本線 見本駅 徒歩7分", "built": "1991年03月"}, {"state": "open", "price": 1004, "right": "借地", "at": A}, {"state": "unreadable", "price": None, "at": A}, {"state": "open", "price": 1006, "at": OLD}, {"state": "open", "price": True, "at": A}]
         with tempfile.TemporaryDirectory() as t:
             p = pathlib.Path(t) / "s.json"
             p.write_text(json.dumps([{"i": f"aa{i:02}", "u": f"https://example.jp/{i}", **s} for i, s in enumerate(S, 1)]), encoding="utf-8")
             v = K.build(D([R(i) for i in range(1, 8)]), get=lambda u: (403, ""), wait=0, seen=K.seen_of(p))
         self.assertEqual([(r["i"], r["c"]) for r in v["rows"]], [("aa03", "ok"), ("aa05", "no"), ("aa06", "no"), ("aa07", "no"), ("aa04", "x")])
         self.assertEqual((v["off"]["gone"], v["off"]["price"], v["off"]["seen"]), (1, 1, 2))
+        self.assertEqual([v["rows"][0][k] for k in "psyb"], [1003, "見本線 見本駅 徒歩7分", 8.5, 1991])
 
     def test_cheap(self):
         v = go([R(i, discount=70.0) for i in range(1, 9)] + [R(9, yield_pct=49.0, discount=None), R(10)])
