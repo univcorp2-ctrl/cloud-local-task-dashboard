@@ -10,6 +10,12 @@
 curl -s "$U/item?q=見本" -H "Authorization: Bearer $KEY" -H "X-TCC-Agent: muse"
 curl -s "$U/item" -H "Authorization: Bearer $KEY" -H "X-TCC-Agent: muse" -H "Content-Type: application/json" -d @body.json
 ```
+鍵を持つPCなら、1行で済む（鍵は自動で読み、画面には出さない）：
+```
+python scripts/kanri.py find 銀行名の一部
+python scripts/kanri.py set bank:ID state wt --was me --why "何を見て決めたか"
+python scripts/kanri.py undo 番号 --why "戻す理由"
+```
 MCPなら `https://kanri-live.univcorp2.workers.dev/mcp`（同じ鍵）の `kanri_find` `kanri_set` `kanri_undo`。
 
 | f | v |
