@@ -4,7 +4,7 @@
   python kanri_cand.py 入力 --out 結果.json          選んで照らすだけ。どこへも送らない（試し）
   python kanri_cand.py 入力 --out 結果.json --send   そのあと、画面へ渡す（鍵は kanri.py と同じ所から読む）
 
-入力は、本人専用のダッシュボードHTML（中に暗号でない圧縮データが入っている物）か、同じ形のJSON（run_at と tabs の overall A B C）。
+外した数は、1都3県の中だけを数える。入力は、本人専用のダッシュボードHTML（中に暗号でない圧縮データが入っている物）か、同じ形のJSON（run_at と tabs の overall A B C）。
 決まり：非公開の印がある行、掲載が終わった行、元のリンクが無い行は出さない。元のページの価格と1割より違う行は、点数が合わないので出さない。
 元のページを読めなかった行は「未確認」、相場の目安より半分以下の行は「先に確かめる」に分ける。断られたページは、別の道で読み直さない。
 """
@@ -25,6 +25,8 @@ import urllib.request
 KANTO = ("東京都", "神奈川県", "埼玉県", "千葉県")
 HOUSES, BLOCKS, DOUBT = 20, 10, 5  # 戸建て、一棟など、先に確かめる物。載せる数の上限
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Accept-Language": "ja"}
+LINK = re.compile(r"https://[a-z0-9.-]+/[^\s\"'<>\\`]*")
+CLOSED = re.compile(r"^https://(?:[a-z0-9-]+\.)*estate-board\.com/")  # 業者どうしの場で受け取った物件。公開の掲載ではないので出さない
 JST = datetime.timezone(datetime.timedelta(hours=9))
 
 
@@ -43,18 +45,26 @@ def rows(d: dict):
     for tab in ("overall", "A", "B", "C"):
         for i, r in enumerate(d["tabs"].get(tab) or [], 1):
             if r.get("id") in seen:
-                seen[r["id"]]["rk"][tab] = i
+                s = seen[r["id"]]
+                s["rk"][tab] = i
+                if r.get("is_confidential") is not False:  # 一覧によって印が違う時は、きびしいほうに合わせる
+                    s["is_confidential"] = True
+                if r.get("status") == "removed":
+                    s["status"] = "removed"
                 continue
             seen[r["id"]] = {**r, "rk": {tab: i}}
     out, same = [], set()
     for r in seen.values():
-        if r.get("is_confidential") is not False:  # 印が無い、読めない時も出さない
+        u = r.get("evidence_link") or ""
+        if r.get("pref") not in KANTO:
+            continue
+        if r.get("is_confidential") is not False or CLOSED.match(u):  # 印が無い、読めない時も出さない
             n["secret"] += 1
         elif r.get("status") == "removed":
             n["gone"] += 1
-        elif not re.match(r"https://[a-z0-9.-]+/", r.get("evidence_link") or ""):
+        elif not LINK.fullmatch(u) or len(u) > 400:
             n["nolink"] += 1
-        elif r.get("pref") in KANTO and isinstance(r.get("price"), (int, float)) and r["price"] > 0:
+        elif isinstance(r.get("price"), (int, float)) and r["price"] > 0:
             key = (name(r), r["price"])
             if key not in same:
                 same.add(key)
@@ -168,9 +178,11 @@ def build(d: dict, get=None, wait=1.0, now=None) -> dict:
                 if x > DOUBT:
                     n["cheap"] += 1
                     continue
+            if not ok and not w and r.get("status") == "stale":
+                w = ["元データに、情報が古いという印がある"]
             out.append({"i": re.sub(r"[^a-z0-9]", "", str(r["id"]).lower())[:20], "g": g, "c": c, "n": name(r), "a": place(r), "s": (ac if ok else "") or station(r), "p": num(p if ok else r["price"], 0), "y": y,
                         "o": num(r.get("overall"), 1), "r": r["rk"].get("overall"), "A": num(r.get("score_A"), 0), "B": num(r.get("score_B"), 0), "C": num(r.get("score_C"), 0),
-                        "b": int(r["build_year"]) if isinstance(r.get("build_year"), (int, float)) else None, "d": ds, "w": w[0] if w else "", "u": r["evidence_link"][:400]})
+                        "b": int(r["build_year"]) if isinstance(r.get("build_year"), (int, float)) else None, "d": ds, "w": w[0] if w else "", "u": r["evidence_link"]})
             k += c != "x"
     rank = {"ok": 0, "no": 1, "x": 2}
     out.sort(key=lambda x: (x["g"] != "h", rank[x["c"]], x["r"] or 10 ** 6))

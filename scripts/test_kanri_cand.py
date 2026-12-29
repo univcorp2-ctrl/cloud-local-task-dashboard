@@ -39,6 +39,13 @@ class T(unittest.TestCase):
         d = D([R(1)]); del d["tabs"]["overall"][0]["is_confidential"]
         self.assertEqual(K.build(d, get=lambda u: (403, ""), wait=0)["rows"], [])
 
+    def test_strict_twin_and_closed(self):
+        d = D([R(1), R(2)]); d["tabs"]["A"] = [R(1, is_confidential=True), R(2, status="removed")]
+        self.assertEqual(K.build(d, get=lambda u: (403, ""), wait=0)["rows"], [])
+        for u in ("https://estate-board.com/property-publication/received/1", "https://www.estate-board.com/a", 'https://example.jp/"x', "https://example.jp/a b", "https://example.jp/" + "a" * 400):
+            self.assertEqual(go([R(1, evidence_link=u)])["rows"], [], u)
+        self.assertIn("古い", go([R(1, status="stale")])["rows"][0]["w"])
+
     def test_page(self):
         pages = {"1": (404, ""), "2": (200, "この物件は掲載が終了しました"), "3": (200, PAGE.format("1億1003万円", "所有権")), "4": (200, PAGE.format("1,004万円", "賃借権（旧）")), "5": (200, PAGE.format("1,005万円", "所有権")), "6": (403, "")}
         v = go([R(i) for i in range(1, 7)], page=lambda u: pages[u.rsplit("/", 1)[1]])

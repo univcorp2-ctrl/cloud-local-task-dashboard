@@ -76,7 +76,7 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\kanri-live\scripts\register_
 - 試し：`python scripts/kanri_cand.py 入力 --out 結果.json`。どこへも送らない。
 - 渡す：同じ文に `--send` を付ける。0件、古いデータ、形の違う行が1つでもある時は断られ、画面は前の一覧のまま残る。
 - 入力の形：`run_at` と `tabs`（`overall` `A` `B` `C`）。1行に `id title pref city type price yield_pct station walk_min overall score_A score_B score_C discount build_year status is_confidential evidence_link`。
-- 載せない行：`is_confidential` が `false` と書かれていない行、`status` が `removed`、https のリンクが無い行、1都3県の外、元のページで掲載が終わっていた行、元のページの価格と1割より違う行（点数の元が違うため）。
+- 載せない行：`is_confidential` が `false` と書かれていない行、`status` が `removed`、https のリンクが無い行、1都3県の外、業者どうしの場（estate-board）で受け取った行、元のページで掲載が終わっていた行、元のページの価格と1割より違う行（点数の元が違うため）。
 - 分け方：`ok` 元のページで価格を確かめた、`no` 元のページを読めなかった、`x` 先に確かめる（借地、再建築不可、目安の半分以下、利回り25%以上。5件まで）。
 - 元のページは1件につき1回だけ読む。断られたら読み直さず、`no` にする。
 - 数の上限：戸建て20件、一棟と店舗10件、先に確かめる物はそれぞれ5件。
