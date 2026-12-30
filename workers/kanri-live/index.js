@@ -163,26 +163,37 @@ export async function good(t, tk, now) {
   return !!m && Number(m[1]) > now && Number(m[1]) <= now + TK + 6e4 && crypto.subtle.verify('HMAC', await say(t, 'verify'), bin(m[2]), new TextEncoder().encode('kanri-say|' + m[1]));
 }
 
-// ---- 毎日の投資候補。PCの日次の処理（scripts/kanri_cand.py）が、上位だけを1日1回まるごと入れ替える。AIは使わない
-// 公開の掲載だけ。値段と利回りは物件の掲載の数字で、太田さんのお金の数字ではない。D1には暗号で置く
-const CAND = 'kanri-cand-v1', ISO = /^20\d\d-\d\d-\d\dT[\d:]{8}\+09:00$/;
+// ---- 買う物件の一覧（v:2）。1件ずつ足す、直す、外す。まるごと入れ替えもできる。公開の掲載だけ。D1には暗号で1行
+// 価格と利回りは、元の掲載と照らした日（m）が付いている行だけ画面に出る。m を付けずに価格か利回りを変えると、m は消える
+const CAND = 'kanri-cand-v1', ISO = /^20\d\d-\d\d-\d\dT[\d:]{8}\+09:00$/, CMONEY = ['p', 'p2', 'y'];
+export const CROW = ['i', 'k', 'n', 'a', 's', 'p', 'p2', 'y', 'yn', 'b', 'st', 'la', 'why', 'rk', 'nx', 'ds', 'dt', 'o', 'ob', 'sc', 'u', 'd', 'm'];
+export function candRow(r, now) {
+  const no = (t) => bad('候補：' + t), keys = (x, ok) => x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).every((q) => ok.includes(q));
+  const str = (v, max, name, need) => { if (v === undefined || v === null) v = ''; if (typeof v !== 'string' || (need && !v.trim()) || [...v].length > max || /[<>{}`"\\\p{Cc}\p{Cf}\u2028\u2029]/u.test(v) || /https?:|www\.|@/i.test(v.normalize('NFKC')) || LINK_PHONE.test(v.normalize('NFKC'))) no(`${name} の形が違う（${max}字まで。リンク、電話、メールは書けない）`); return v.trim(); };
+  const n = (v, a, b, name) => (v === null || v === undefined ? null : typeof v === 'number' && Number.isFinite(v) && v >= a && v <= b ? v : no(`${name} の数が違う`));
+  const link = (v, name, re) => { let u; try { u = new URL(v); } catch { no(`${name} のリンクが違う`); } if (v.length > 400 || !re.test(v) || u.username || u.password || u.port || !u.hostname.includes('.')) no(`${name} のリンクが違う（httpsだけ）`); return v; };
+  if (!keys(r, [...CROW, 'pid'])) no('知らない項目がある。使えるのは ' + CROW.join(' '));
+  if (typeof r.i !== 'string' || !/^[a-z0-9]{4,20}$/.test(r.i)) no('i は英小文字と数字で4から20字');
+  if (!['u', 'n', 'x', 'z'].includes(r.k)) no('k は u（中古ベスト）n（新築ベスト）x（先に確かめる）z（見送りの案）');
+  if (r.pid !== undefined) { if (!/^[a-z0-9]{2,20}$/.test(r.pid)) no('pid が違う'); return { i: r.i, k: r.k, pid: r.pid }; }
+  if (!['ok', 'wt', 'ng', 'un'].includes(r.ds)) no('ds（土砂）は ok（区域の外）wt（警戒区域の中）ng（特別警戒区域の中）un（番地が分からない）');
+  if (r.ds === 'ng' && 'un'.includes(r.k)) no('特別警戒区域の中の物件は、ベストに入れられない');
+  const o = { i: r.i, k: r.k, n: str(r.n, 44, 'n 名前', true), a: str(r.a, 40, 'a 住所', true), s: str(r.s, 60, 's 路線と駅と徒歩', true), p: n(r.p, 1, 1e7, 'p 価格（万円）'), p2: n(r.p2, 1, 1e7, 'p2 価格の上（万円）'), y: n(r.y, 0, 100, 'y 利回り'), yn: str(r.yn, 60, 'yn 利回りの説明'), b: str(r.b, 24, 'b 築年月'), st: str(r.st, 30, 'st 構造'), la: str(r.la, 60, 'la 土地と建物'), why: str(r.why, 90, 'why 良い所', true), rk: str(r.rk, 90, 'rk リスク', true), nx: str(r.nx, 60, 'nx 次の一手', true), ds: r.ds, dt: str(r.dt, 70, 'dt 土砂の説明', true), o: n(r.o, 0, 100, 'o 点数'), ob: r.ob ?? null, sc: [], u: link(r.u, 'u 販売ページ', /^https:\/\/[a-z0-9.-]+\/[^\s"'<>\\`]*$/), d: r.d ? link(r.d, 'd 資料', /^https:\/\/(drive|docs)\.google\.com\/[^\s"'<>\\`]*$/) : null, m: null };
+  if (![null, 'AI', 'M'].includes(o.ob)) no('ob は AI（AIが審査した点）か M（機械だけの点）');
+  if (o.o !== null && !o.ob) no('o には ob も付ける');
+  if (r.k === 'n' && (o.y !== null || o.o !== null)) no('新築（k=n）には利回りと点数を書けない。古い建物の数字が混ざるため');
+  if (r.sc !== undefined && r.sc !== null) { if (!Array.isArray(r.sc) || r.sc.length > 8) no('sc は [名前, 0から100] を8つまで'); o.sc = r.sc.map((x) => (Array.isArray(x) && x.length === 2 ? [str(x[0], 16, 'sc の名前', true), n(x[1], 0, 100, 'sc') ?? no('sc の数が無い')] : no('sc の形が違う'))); }
+  if (r.m) { if (typeof r.m !== 'string' || !/^20\d\d-\d\d-\d\d$/.test(r.m) || Number.isNaN(Date.parse(r.m)) || new Date(r.m).toISOString().slice(0, 10) !== r.m || r.m > jstDay(now) || Date.parse(r.m) < now - 60 * 864e5) no('m は販売ページで価格を確かめた日（YYYY-MM-DD、60日以内）'); if (o.p === null) no('m には p（価格）が要る'); o.m = r.m; }
+  return o;
+}
 export function cands(o, now) {
-  const has = (x, ok) => x && typeof x === 'object' && !Array.isArray(x) && Object.keys(x).every((q) => ok.includes(q));
-  const str = (v, max, name, need) => { if (typeof v !== 'string' || (need && !v.trim()) || [...v].length > max || /[<>{}`"\\\p{Cc}\p{Cf}\u2028\u2029]/u.test(v) || /https?:|www\.|@/i.test(v.normalize('NFKC')) || LINK_PHONE.test(v.normalize('NFKC'))) bad(`${name} の形が違う`); return v.trim(); };
-  const n = (v, a, b, name) => (v === null || v === undefined ? null : typeof v === 'number' && Number.isFinite(v) && v >= a && v <= b ? v : bad(`${name} の数が違う`));
   const when = (v, name) => (typeof v === 'string' && ISO.test(v) && Math.abs(now - Date.parse(v)) < 400 * 864e5 && Date.parse(v) < now + 6e5 ? v : bad(`${name} の時刻が違う`));
-  if (!has(o, ['at', 'ck', 'scan', 'off', 'rows'])) bad('候補の形が違う', 400);
+  if (!o || typeof o !== 'object' || Array.isArray(o) || o.v !== 2) bad('一覧の形が v:2 に変わった。1件だけなら {"i":…,"set":{…},"why":…}。手順書の「買う物件を足す」を見る', 400);
+  if (Object.keys(o).some((q) => !['v', 'at', 'ck', 'scan', 'off', 'rows'].includes(q))) bad('候補の形が違う', 400);
   if (!Array.isArray(o.rows) || !o.rows.length || o.rows.length > 60) bad('候補は1件から60件まで');
-  if (!has(o.off || {}, ['secret', 'gone', 'nolink', 'price', 'seen', 'cheap'])) bad('外した数の形が違う');
-  const seen = new Set(), rows = o.rows.map((r) => {
-    if (!has(r, ['i', 'g', 'c', 'n', 'a', 's', 'p', 'y', 'o', 'r', 'A', 'B', 'C', 'b', 'd', 'w', 'u'])) bad('候補の行に知らない項目がある');
-    if (typeof r.i !== 'string' || !/^[a-z0-9]{4,20}$/.test(r.i) || seen.has(r.i)) bad('候補の番号が違う'); seen.add(r.i);
-    if (!['h', 'b'].includes(r.g) || !['ok', 'no', 'x'].includes(r.c)) bad('候補の分け方が違う');
-    let u; try { u = new URL(r.u); } catch { bad('候補のリンクが違う'); }
-    if (r.u.length > 400 || !/^https:\/\/[a-z0-9.-]+\/[^\s"'<>\\`]*$/.test(r.u) || u.username || u.password || u.port || !u.hostname.includes('.')) bad('候補のリンクが違う');
-    return { i: r.i, g: r.g, c: r.c, n: str(r.n, 44, '名前', true), a: str(r.a, 24, '所在地', true), s: str(r.s, 44, '駅'), p: n(r.p, 1, 1e7, '価格') ?? bad('価格が無い'), y: n(r.y, 0, 100, '利回り'), o: n(r.o, 0, 100, '点数'), r: n(r.r, 1, 1000, '順位'), A: n(r.A, 0, 100, '点数'), B: n(r.B, 0, 100, '点数'), C: n(r.C, 0, 100, '点数'), b: n(r.b, 1900, 2100, '築年'), d: n(r.d, -1000, 100, '割安の率'), w: str(r.w, 60, '注意'), u: r.u };
-  });
-  return { at: when(o.at, 'データ'), ck: when(o.ck, '確かめた'), scan: n(o.scan, 0, 1e9, '全体の数') || 0, off: Object.fromEntries(Object.entries(o.off || {}).map(([k, v]) => [k, n(v, 0, 1e6, '外した数') || 0])), rows };
+  const off = o.off || {}; if (typeof off !== 'object' || Object.entries(off).some(([k, v]) => !['gone', 'price', 'unread'].includes(k) || !Number.isInteger(v) || v < 0 || v > 1e6)) bad('外した数の形が違う');
+  const rows = o.rows.map((r) => candRow(r, now)); if (new Set(rows.map((r) => r.i)).size !== rows.length) bad('候補の番号が重なっている');
+  return { v: 2, at: when(o.at, 'at'), ck: when(o.ck, 'ck'), scan: Number.isInteger(o.scan) && o.scan >= 0 ? o.scan : 0, off: { ...off }, rows };
 }
 
 // ---- 保存。kanri_base は版に入っている一覧（暗号のまま1行）、kanri_change は変更の記録。記録は足すだけで、消さない
@@ -203,21 +214,50 @@ export function store(db, now = () => Date.now()) {
     return Number(r.meta.last_row_id);
   };
   const keys = (o, ok) => { if (!o || typeof o !== 'object' || Array.isArray(o)) bad('中身が無い', 400); const x = Object.keys(o).filter((q) => !ok.includes(q)); if (x.length) bad('知らない項目がある。使えるのは ' + ok.join(' ')); };
-  const cand = async () => { const R = Object.fromEntries((await all("SELECT id,body FROM kanri_base WHERE id IN ('cand','key')")).map((r) => [r.id, JSON.parse(r.body)])); return R.cand && R.key ? unseal(R.cand, R.key, CAND) : null; };
+  const candBody = async () => { const R = Object.fromEntries((await all("SELECT id,body FROM kanri_base WHERE id IN ('cand','key')")).map((r) => [r.id, r.body])); return { raw: R.cand ?? null, key: R.key ? JSON.parse(R.key) : null }; };
+  const candAll = async () => { const { raw, key } = await candBody(), v = raw && key ? await unseal(JSON.parse(raw), key, CAND) : null; return { raw, v: v?.v === 2 ? v : null }; };
+  const cand = async () => { const { v } = await candAll(); if (!v) return null; const { log, salt, pad, ...x } = v; return x; };
+  const candSave = async (v, raw) => { // 読んだ時の中身のままなら入れ替える。ほかのAIと重なったら断る
+    const t = await transport(db), body = JSON.stringify(await seal(v, t.pub, t.keyId, CAND));
+    const r = raw === null ? await db.prepare("INSERT OR IGNORE INTO kanri_base (id,body) VALUES ('cand',?)").bind(body).run() : await db.prepare("UPDATE kanri_base SET body=?1 WHERE id='cand' AND body=?2").bind(body, raw).run();
+    if (r.meta.changes !== 1) bad('同じ時に別の書き換えがあった。いまの値を見てやり直す', 409);
+  };
   return {
     cand,
-    async setCand(o) { // まるごと入れ替え。前より古いデータでは上書きしない
-      const v = cands(o, now()), old = await cand().catch(() => null);
+    async candList(o) { // 1件ずつ直す前に見る。i を付けると全部の項目と、直した記録
+      keys(o, ['i']); const { v } = await candAll(); if (!v) return { rows: [] };
+      if (o.i !== undefined) { const r = v.rows.find((x) => x.i === o.i) || bad('その候補は無い', 404); return { ...r, log: (v.log || []).filter((x) => x.i === o.i).map(({ at, by, why }) => ({ at, by, why })) }; }
+      return { at: v.at, ck: v.ck, rows: v.rows.map((r) => ({ i: r.i, k: r.k, n: r.n ?? r.pid, m: r.m ?? null, u: r.u ?? null })) };
+    },
+    async setCand(o, by) { // まるごと入れ替え。前より古いデータでは上書きしない
+      const v = cands(o, now()), { raw, v: old } = await candAll().catch(async () => ({ raw: (await candBody()).raw, v: null }));
       if (old && Date.parse(v.at) < Date.parse(old.at)) bad('いまの一覧より古いデータ', 409, { at: old.at });
-      const t = await transport(db);
-      await db.prepare("INSERT OR REPLACE INTO kanri_base (id,body) VALUES ('cand',?)").bind(JSON.stringify(await seal(v, t.pub, t.keyId, CAND))).run();
+      await candSave({ ...v, log: [...(old?.log || []), { i: '*', at: jstIso(now()), by, why: 'まるごと入れ替え' }].slice(-30) }, raw);
       return { ok: true, at: v.at, rows: v.rows.length };
+    },
+    async candOne(o, by) {
+      keys(o, ['i', 'set', 'del', 'undo', 'why']); if (['set', 'del', 'undo'].filter((q) => o[q] !== undefined).length !== 1) bad('set か del か undo の1つだけ', 400);
+      if (typeof o.why !== 'string' || !o.why.trim() || [...o.why].length > 120 || /[<>]/.test(o.why)) bad('why（何を見て決めたか、120字まで）が要る');
+      const { raw, v } = await candAll(); if (!v) bad('一覧がまだ無い。先にまるごと入れる', 409);
+      const x = v.rows.findIndex((r) => r.i === o.i), old = x < 0 ? null : v.rows[x]; let row = null, log = v.log || [];
+      if (o.undo !== undefined) { const l = log.findLast((q) => q.i === o.i && 'was' in q) || bad('戻せる記録が無い', 404); row = l.was; log = log.filter((q) => q !== l); }
+      else if (o.del !== undefined) { if (o.del !== true || !old) bad('その候補は無い', 404); }
+      else {
+        if (!o.set || typeof o.set !== 'object' || Array.isArray(o.set) || !Object.keys(o.set).length || Object.keys(o.set).some((q) => q === 'i' || !CROW.includes(q))) bad('set に入れられるのは ' + CROW.slice(1).join(' '));
+        if (old?.pid && Object.keys(o.set).some((q) => q !== 'k')) bad('進めている物件は、k だけ変えられる。ほかは kanri_set で直す');
+        const z = { ...(old || {}), ...o.set, i: o.i }; if (old && !('m' in o.set) && CMONEY.some((q) => q in o.set && o.set[q] !== old[q])) z.m = null;
+        row = candRow(z, now());
+      }
+      const rows = v.rows.filter((r) => r.i !== o.i); if (row) rows.splice(x < 0 ? rows.length : x, 0, row); if (!rows.length || rows.length > 60) bad('候補は1件から60件まで');
+      const t = jstIso(now()), seen = row?.m && row.m !== old?.m;
+      await candSave({ ...v, ...(seen ? { ck: t } : {}), rows, log: [...log, { i: o.i, at: t, by, why: o.why.trim(), ...(o.undo === undefined ? { was: old } : {}) }].slice(-30) }, raw);
+      return { ok: true, i: o.i, rows: rows.length, did: o.undo !== undefined ? '戻した' : !row ? '外した' : old ? '直した' : '足した', ...(row && !row.pid ? { 価格は画面に: row.m ? '出る' : '出ない（m が無い）' } : {}) };
     },
     async find(o) {
       keys(o, ['q', 'k', 'due']);
       if (typeof o.k === 'string' && o.k.startsWith('prop:c-')) { // 毎日の候補の1件。「AIに指示」を受けたAIが、価格と掲載のリンクを読む
         const c = await cand(), r = c?.rows.find((x) => 'prop:c-' + x.i === o.k) || bad('その候補は、いまの一覧に無い', 404);
-        return [{ k: o.k, label: r.n, 所在地: r.a, 駅: r.s, 価格万円: r.p, 利回り: r.y, 総合: r.o, 注意: r.w, 元のページ: { ok: '確かめた', no: 'まだ見ていない', x: '先に確かめる' }[r.c], 掲載: r.u, データ: c.at }];
+        return [{ k: o.k, label: r.n, 所在地: r.a, 駅: r.s, 価格万円: r.m ? r.p : '未照合', 利回り: r.m ? r.y : '未照合', 点数: r.o, 良い所: r.why, リスク: r.rk, 土砂: r.dt, 次の一手: r.nx, 掲載: r.u, 資料: r.d, 照らした日: r.m, データ: c.at }];
       }
       const M = await meta(), { fold } = M;
       if (o.due !== undefined) { // 期限が近い行と、太田さんの番の行。提案を作るAIが1回で読む分
@@ -332,6 +372,8 @@ export const TOOLS = [
   { name: 'kanri_find', description: '管理会計ページの行を探す。q=銀行名、物件名、作業名の一部（5件まで）か、k=行の番号。', inputSchema: { type: 'object', properties: { q: { type: 'string' }, k: { type: 'string' } }, additionalProperties: false } },
   { name: 'kanri_set', description: '1項目だけ書き換える。f: state(me ai wt new ok no) / next(40字、taskは90字) / who(太田さん AI 相手 担当はまだ) / due(YYYY-MM-DDか空) / link({t,u}か空) / idea(こうしたほうがいい、の提案。{t,why,u}か空)。お金の数字は書けない。was に見た値を付けると、ほかの書き換えとぶつからない。', inputSchema: { type: 'object', properties: { k: { type: 'string' }, f: { type: 'string', enum: FIELDS }, v: {}, why: { type: 'string', description: '何を見て決めたか' }, was: {} }, required: ['k', 'f', 'v', 'why'], additionalProperties: false } },
   { name: 'kanri_undo', description: '書き換えを番号 n で元に戻す。', inputSchema: { type: 'object', properties: { n: { type: 'integer' }, why: { type: 'string' } }, required: ['n', 'why'], additionalProperties: false } },
+  { name: 'kanri_cands', description: '「買う物件」の候補の一覧。i を付けると、その1件の全部の項目。', inputSchema: { type: 'object', properties: { i: { type: 'string' } }, additionalProperties: false } },
+  { name: 'kanri_cand_set', description: '「買う物件」の候補を1件だけ、足す・直す（set）、外す（del:true）、1つ前に戻す（undo:true）。set の項目：k(u中古ベスト n新築ベスト x先に確かめる z見送りの案) n名前 a住所 s路線駅徒歩 p価格万円 p2上の価格 y利回り yn利回りの説明 b築年月 st構造 la土地建物 why良い所 rkリスク nx次の一手 ds土砂(ok外 wt警戒区域 ng特別警戒区域 un番地不明) dt土砂の説明 o点数 ob(AIかM) sc[[名前,点]] u販売ページ d資料のDrive m価格を販売ページで確かめた日。価格と利回りは m が付いている時だけ画面に出る。新築に利回りと点数は書けない。業者名、買付の金額、メールの中身は書かない。', inputSchema: { type: 'object', properties: { i: { type: 'string' }, set: { type: 'object' }, del: { type: 'boolean' }, undo: { type: 'boolean' }, why: { type: 'string', description: '何を見て決めたか' } }, required: ['i', 'why'], additionalProperties: false } },
   { name: 'kanri_asks', description: '太田さんが画面で書いた、AIへの指示の一覧（まだ終わっていないもの）。空なら何もしない。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'kanri_answer', description: '指示の進みを返す。go で始めると run（番号）が返るので、そのあとは必ず run を付ける。st: got(受け取った) / go(始めた。先に必ずこれ) / ok(終わった) / wait(太田さんの一言待ち) / no(できなかった) / new(ほかのAIへ返す)。note は結果か聞きたいことを200字まで。送金、支払い、契約、削除、銀行への連絡、公開の投稿は、実行せず wait で聞く。', inputSchema: { type: 'object', properties: { n: { type: 'integer' }, st: { type: 'string', enum: ['got', 'go', 'ok', 'wait', 'no', 'new'] }, run: { type: 'integer' }, note: { type: 'string' }, link: { type: 'object' } }, required: ['n', 'st'], additionalProperties: false } },
 ];
@@ -345,11 +387,11 @@ async function rpc(S, m, by) {
   if (!m || typeof m !== 'object' || Array.isArray(m) || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return out({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'invalid request' } }, 400);
   const id = m.id ?? null, ok = (result) => out({ jsonrpc: '2.0', id, result }), p = m.params || {};
   if (m.method.startsWith('notifications/')) return out(null, 202);
-  if (m.method === 'initialize') return ok({ protocolVersion: p.protocolVersion === '2025-03-26' ? '2025-03-26' : '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'kanri-live', version: '1.1.0' } });
+  if (m.method === 'initialize') return ok({ protocolVersion: p.protocolVersion === '2025-03-26' ? '2025-03-26' : '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'kanri-live', version: '1.2.0' } });
   if (m.method === 'ping') return ok({});
   if (m.method === 'tools/list') return ok({ tools: TOOLS });
   if (m.method !== 'tools/call') return out({ jsonrpc: '2.0', id, error: { code: -32601, message: 'method not found' } });
-  const f = new Map([['kanri_find', (a) => S.find(a)], ['kanri_set', (a) => S.set(a, by)], ['kanri_undo', (a) => S.undo(a, by)], ['kanri_asks', () => S.open(by)], ['kanri_answer', (a) => S.answer(a, by)]]).get(p.name);
+  const f = new Map([['kanri_find', (a) => S.find(a)], ['kanri_set', (a) => S.set(a, by)], ['kanri_undo', (a) => S.undo(a, by)], ['kanri_cands', (a) => S.candList(a)], ['kanri_cand_set', (a) => S.candOne(a, by)], ['kanri_asks', () => S.open(by)], ['kanri_answer', (a) => S.answer(a, by)]]).get(p.name);
   if (!f) return out({ jsonrpc: '2.0', id, error: { code: -32602, message: 'unknown tool' } });
   try { return ok({ content: [{ type: 'text', text: JSON.stringify(await f(p.arguments || {})) }], isError: false }); }
   catch (e) { if (!(e instanceof Bad)) throw e; return ok({ content: [{ type: 'text', text: JSON.stringify({ ok: false, error: e.message, ...e.more }) }], isError: true }); }
@@ -389,7 +431,7 @@ export async function handle(request, env, ask = fetch) {
   try {
     if (u.pathname === '/mcp') return request.method === 'POST' ? await rpc(S, await body(request, 8000), by) : out({ error: 'POST only' }, 405, { Allow: 'POST' });
     if (u.pathname === '/ask') return request.method === 'GET' ? out(await S.open(by)) : request.method === 'POST' ? out(await S.answer(await body(request, 4000), by)) : out({ error: 'method' }, 405);
-    if (u.pathname === '/cand') return request.method === 'POST' ? out(await S.setCand(await body(request, 60000))) : out({ error: 'POST only' }, 405, { Allow: 'POST' });
+    if (u.pathname === '/cand') return request.method === 'POST' ? out(await (async (o) => (o && typeof o === 'object' && 'rows' in o ? S.setCand(o, by) : S.candOne(o, by)))(await body(request, 90000))) : request.method === 'GET' ? out(await S.candList(Object.fromEntries(u.searchParams))) : out({ error: 'method' }, 405);
     if (request.method === 'GET') {
       const q = Object.fromEntries(u.searchParams);
       return out(q.history !== undefined ? await S.history(q.history) : await S.find(q));

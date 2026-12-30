@@ -6,6 +6,8 @@
   python scripts/kanri.py set bank:ID link https://… --name 関連メール --why "…"
   python scripts/kanri.py undo 12 --why "…"
   python scripts/kanri.py history bank:ID
+  python scripts/kanri.py cands [番号]          「買う物件」の候補を見る
+  python scripts/kanri.py cand 中身.json        候補を1件、足す・直す・外す・戻す
   python scripts/kanri.py asks                  画面に書かれた、AIへの指示を見る
   python scripts/kanri.py answer 3 go ／ answer 3 ok|wait|no --run 番号 --note "…" [--link https://… --name 記録]
   python scripts/kanri.py once task:ID         確認1回だけ（APIで1項目の担当を変えて、すぐ戻す。ほかは何も送らない）
@@ -200,6 +202,8 @@ def main() -> int:
     q.add_argument("n", type=int)
     q.add_argument("--why", required=True)
     s.add_parser("asks")
+    s.add_parser("cands").add_argument("i", nargs="?")
+    s.add_parser("cand").add_argument("file")
     q = s.add_parser("answer")
     q.add_argument("n", type=int)
     q.add_argument("st", choices=["got", "go", "ok", "wait", "no", "new"])
@@ -215,6 +219,10 @@ def main() -> int:
         code, r = call("/item?" + urllib.parse.urlencode({"q": a.q}), None, k)
     elif a.c == "history":
         code, r = call("/item?" + urllib.parse.urlencode({"history": a.k}), None, k)
+    elif a.c == "cands":
+        code, r = call("/cand" + ("?" + urllib.parse.urlencode({"i": a.i}) if a.i else ""), None, k)
+    elif a.c == "cand":
+        code, r = call("/cand", json.loads(pathlib.Path(a.file).read_text(encoding="utf-8")), k)
     elif a.c == "asks":
         code, r = call("/ask", None, k)
     elif a.c == "answer":
