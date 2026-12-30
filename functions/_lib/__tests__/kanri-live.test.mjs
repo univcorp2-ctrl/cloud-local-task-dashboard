@@ -226,3 +226,51 @@ describe('おすすめと枠', () => {
   it('案は消せて、履歴から戻せる', async () => { const a = await set('bank:mihon', 'idea', { t: '見本の案', why: '理由' }); expect((await set('bank:mihon', 'idea', '')).s).toBe(200); expect((await call('GET', '/item?k=bank:mihon')).j[0].idea).toBe(''); expect(a.j.ok).toBe(true); });
   it('提案を作るAIは、期限の近い行と枠を1回で読める', async () => { await setBase({ goals: { 'frame:re': '見本の目標' } }); expect((await call('GET', '/item?due=14')).j.find((x) => x.k === 'frame:re').goal).toBe('見本の目標'); await set('prop:p1', 'who', 'AI'); await set('prop:p1', 'state', 'ok'); const r = await call('GET', '/item?due=14'); expect(r.s).toBe(200); expect(r.j.map((x) => x.k)).toEqual(expect.arrayContaining(['frame:re', 'frame:bu', 'frame:ai', 'bank:mihon'])); expect(r.j.map((x) => x.k)).not.toContain('prop:p1'); expect((await call('GET', '/item?due=99')).s).toBe(400); });
 });
+
+describe('買う物件の候補', () => {
+  const iso = (d = 0) => new Date(Date.now() + 9 * 36e5 + d).toISOString().slice(0, 19) + '+09:00', day = (d = 0) => iso(d).slice(0, 10);
+  const row = (i, more = {}) => ({ i: 'aa0' + i, k: 'u', n: '見本町' + i + ' 戸建て', a: '東京都見本区見本町1丁目', s: '見本線 見本駅 徒歩9分', p: 1780, y: 11.46, yn: '満室の想定', b: '1984年3月', st: '木造2階建', la: '土地60㎡', why: '駅に近い', rk: '接道が未確認', nx: '番地を聞く', ds: 'un', dt: '番地が分からず未確認', o: 57, ob: 'M', sc: [['エリア', 90]], u: 'https://example.com/tokyo/dim1004/3825566/show.html', d: null, m: day(), ...more });
+  const C = (rows = [row(1), row(2)], more = {}) => ({ v: 2, at: iso(-864e5), ck: iso(-36e5), scan: 21110, off: { gone: 1 }, rows, ...more });
+  const post = (b, h) => call('POST', '/cand', b, h), one = (i, more) => post({ i, why: '見本の理由', ...more });
+  const live = async () => open(JSON.parse(await (await handle(new Request(H + '/live'), env, ask)).text()));
+  const has = () => db.prepare("SELECT count(*) c FROM kanri_base WHERE id='cand'").get().c;
+  it('入れると、暗号で置かれ、鍵のある画面だけに出る。記録は画面に渡さない', async () => {
+    expect((await live()).cand).toBeUndefined(); expect((await post(C())).j).toMatchObject({ ok: true, rows: 2 });
+    expect(db.prepare("SELECT body FROM kanri_base WHERE id='cand'").get().body).not.toMatch(/見本|example|1780/);
+    const t = await (await handle(new Request(H + '/live'), env, ask)).text(); expect(t).not.toMatch(/見本|example/); const c = open(JSON.parse(t)).cand; expect(c.v).toBe(2); expect(c.log).toBeUndefined(); expect(c.rows[0]).toMatchObject({ i: 'aa01', p: 1780, u: row(1).u });
+  });
+  it('鍵なし、違う鍵、ほかのサイトでは、読めも書けもしない', async () => {
+    for (const m of ['GET', 'POST']) { const b = m === 'POST' ? C() : undefined; expect((await call(m, '/cand', b, { Authorization: '' })).s).toBe(401); expect((await call(m, '/cand', b, { Authorization: 'Bearer ' + 'x'.repeat(40) })).s).toBe(403); expect((await call(m, '/cand', b, { Origin: PAGE_ORIGIN })).s).toBe(403); }
+    expect(has()).toBe(0);
+  });
+  it.each([[{ n: '<b>' }], [{ n: '' }], [{ n: 'あ'.repeat(45) }], [{ n: '03-1234-5678' }], [{ why: 'a@example.com' }], [{ rk: '' }], [{ u: 'http://example.com/a' }], [{ u: 'javascript:alert(1)' }], [{ u: 'https://a:b@example.com/a' }], [{ u: 'https://example.com/"onclick' }], [{ u: 5 }], [{ d: 'https://example.com/a' }], [{ p: null }], [{ p: '1780' }], [{ y: 101 }], [{ k: 'q' }], [{ ds: 'ng' }], [{ ds: 'toString' }], [{ k: 'n' }], [{ i: 'aa02' }], [{ i: '../x' }], [{ broker: '見本' }], [{ m: '2020-01-01' }], [{ m: '2027-13-01' }], [{ ob: null }], [{ sc: [['a', 101]] }], [{ sc: 'x' }]])('形の違う行が1つでもあれば、全部断る %#', async (m) => { expect((await post(C([row(1, m), row(2)]))).s).toBeGreaterThanOrEqual(400); expect(has()).toBe(0); });
+  it('0件、61件、古いデータ、先の時刻、前の形では入れ替わらない', async () => {
+    expect((await post(C([]))).s).toBe(422); expect((await post(C(Array.from({ length: 61 }, (_, i) => row(1, { i: 'bb' + (100 + i) }))))).s).toBe(422); expect((await post(C(undefined, { at: iso(864e5) }))).s).toBe(422); expect((await post(C(undefined, { v: 1 }))).s).toBe(400);
+    expect((await post(C())).s).toBe(200); expect((await post(C(undefined, { at: iso(-2 * 864e5) }))).s).toBe(409); expect((await post(C([row(3)], { at: iso(-36e5) }))).s).toBe(200); expect((await live()).cand.rows.map((r) => r.i)).toEqual(['aa03']);
+  });
+  it('1件だけ足す、直す、外す、戻す', async () => {
+    expect((await one('zz01', { set: { k: 'x' } })).s).toBe(409); await post(C());
+    const { i, ...set } = row(9); expect((await one('zz09', { set })).j).toMatchObject({ did: '足した', rows: 3 }); expect((await one('zz08', { set: { k: 'x' } })).s).toBe(422);
+    expect((await one('zz09', { set: { k: 'x', rk: '再建築できない' } })).j.did).toBe('直した'); expect((await live()).cand.rows[2]).toMatchObject({ k: 'x', rk: '再建築できない', p: 1780, m: day() });
+    expect((await one('zz09', { undo: true })).j.did).toBe('戻した'); expect((await live()).cand.rows[2]).toMatchObject({ k: 'u', rk: '接道が未確認' });
+    expect((await one('zz09', { del: true })).j).toMatchObject({ did: '外した', rows: 2 }); expect((await one('zz09', { undo: true })).j).toMatchObject({ did: '戻した', rows: 3 });
+    expect((await call('GET', '/cand')).j.rows).toHaveLength(3); const g = (await call('GET', '/cand?i=zz09')).j; expect(g.why).toBe('駅に近い'); expect(g.log.at(-1).why).toBe('見本の理由');
+    for (const b of [{ set: { k: 'x' }, del: true }, { set: {} }, { set: { i: 'aa01' } }, { set: { broker: 'a' } }, { set: { k: 'x' }, why: '' }, { del: 'yes' }]) expect((await one('aa01', b)).s).toBeGreaterThanOrEqual(400);
+    expect((await one('aa77', { del: true })).s).toBe(404);
+  });
+  it('照らした日を付けずに価格を変えると、価格は画面に出なくなる', async () => {
+    await post(C()); expect((await one('aa01', { set: { p: 1500 } })).j.価格は画面に).toMatch('出ない'); expect((await live()).cand.rows[0]).toMatchObject({ p: 1500, m: null });
+    expect((await one('aa01', { set: { p: 1500, m: day() } })).j.価格は画面に).toBe('出る'); expect((await live()).cand.ck > iso(-6e5)).toBe(true); expect((await one('aa01', { set: { nx: '現地を見る' } })).j.価格は画面に).toBe('出る');
+    expect((await one('aa01', { set: { p: null } })).s).toBe(200); expect((await call('GET', '/item?k=prop:c-aa01')).j[0].価格万円).toBe('未照合');
+  });
+  it('進めている物件は、置き場所だけ変えられる', async () => { await post(C([row(1), { i: 'pp01', k: 'n', pid: 'mihon' }])); expect((await one('pp01', { set: { k: 'x' } })).s).toBe(200); expect((await one('pp01', { set: { p: 1 } })).s).toBe(422); });
+  it('同じ時の書き換えは、あとの1つを断る', async () => { await post(C()); const r = await Promise.all([one('aa01', { set: { nx: '甲' } }), one('aa01', { set: { nx: '乙' } })]); expect(r.map((x) => x.s).sort()).toEqual([200, 409]); });
+  it('MCPでも同じように足せる', async () => {
+    await post(C()); const mcp = async (name, a) => { const r = await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: a } }); return { e: r.j.result.isError, j: JSON.parse(r.j.result.content[0].text) }; };
+    const { i, ...set } = row(5); expect((await mcp('kanri_cand_set', { i: 'mc05', set, why: '見本' })).j.did).toBe('足した'); expect((await mcp('kanri_cands', {})).j.rows).toHaveLength(3); expect((await mcp('kanri_cand_set', { i: 'mc05', set: { ds: 'ng' }, why: '見本' })).e).toBe(true);
+  });
+  it('「AIに指示」を受けたAIは、その候補の価格とリンクを読める', async () => {
+    await post(C()); expect((await call('GET', '/item?k=prop:c-aa01')).j[0]).toMatchObject({ label: row(1).n, 価格万円: 1780, 掲載: row(1).u }); expect((await call('GET', '/item?k=prop:c-zz99')).s).toBe(404); expect((await set('prop:c-aa01', 'next', '見本')).s).toBe(404);
+  });
+  it('候補の行が壊れていても、ほかは出る', async () => { db.prepare("INSERT INTO kanri_base VALUES ('cand','{}')").run(); const v = await live(); expect(v.items).toEqual([]); expect(v.cand).toBeUndefined(); expect((await post(C())).s).toBe(200); });
+});
